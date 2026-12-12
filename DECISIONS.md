@@ -1125,3 +1125,21 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
        - Titles are MITRE's technique names, because those are the identifiers.
      - **Secret patterns** are our own. Where one is adapted from gitleaks (MIT), its license and attribution go into `NOTICE` and the secrets data file, as the license requires.
      - **One-time edit of history docs:** passages in `docs/research/phase-c.md`, `docs/plan-phase-c.md`, `docs/status.md` and two earlier entries here (#128, #134) were reworded to describe other tools in generic terms. This is the only exception to "append-only"; the git history is unchanged.
+
+## Detection v2, D1: the secrets engine (2026-12-12)
+
+176. **Secret types are data, prefiltered by keywords, compiled on demand, and measured** (`crates/core/rules/secrets.toml`, `docs/secrets.md`).
+     - **92 kinds in 94 patterns:** cloud, AI, payment, code hosting, CI/CD and registries, observability, chat and webhooks, databases, keys, JWT, and the generic forms.
+       - Existing kind names are kept, because they're stored with sightings and in `[REDACTED:<kind>]`.
+       - Order matters: specific formats come first and generic ones last, so the first pattern to find a value names it.
+       - Some formats are adapted from gitleaks (MIT); its license is in `NOTICE`.
+       - The curated set stays below gitleaks' 222 on purpose: every type needs test cases and destination hosts.
+     - **Destinations:** each type lists its expected hosts (`domains`). `secret-destinations.toml` is gone; a user's `[secret_destinations]` still extends the lists. Self-hosted and generic kinds have no list, so they're "unverified", never "unexpected".
+     - **Speed:**
+       - One Aho-Corasick pass over lowercase keywords picks the patterns worth running. `aho-corasick` becomes a direct dependency; it was already in the build through `regex`.
+       - Patterns use ASCII `\b` and `\w`. The Unicode versions kept the regex engine off its fast path: 5× slower on the benchmark.
+       - Each pattern compiles on first use, and loading a policy no longer starts the engine (destinations merge lazily). Compiling all patterns at start-up had added about 25 ms to every hook call.
+       - Measured back to back against the previous build on the same machine, the hook shows no regression. `bench_secrets` reports about 29 MB/s and 0.55 ms p99 per 4 KiB chunk. CI runs it with a deliberately loose 5 MB/s floor rather than a relative gate, because shared runners are too noisy for one.
+     - **References and placeholders:** the older `.env` and code-assignment patterns now skip references and placeholders and names about a secret (`secret_name`, `password_hash`, `tokenizer`), the same filter as the generic rule, but without its "digit and letter" requirement (real passwords may have no digit). This took the benign corpus from 4 of 40 samples with findings to 0.
+     - **Test cases are templates** (`{N:class}`, expanded from a fixed seed), so the repository never holds a secret-shaped literal. `{_}` expands to nothing and splits a long literal prefix (a PEM header, `sk-ant-`), as `concat!` does in Rust tests; the safety scanner caught five such prefixes before the first commit. A test fails if any kind lacks positive or negative cases, if a pattern doesn't compile, or if the generated table in `docs/secrets.md` drifts.
+     - `REDACTION_VERSION` is 2, so stored previews are re-redacted once.

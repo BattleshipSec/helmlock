@@ -668,6 +668,7 @@ dependencies = [
 name = "helmlock-core"
 version = "0.2.0"
 dependencies = [
+ "aho-corasick",
  "ed25519-dalek",
  "hex",
  "insta",

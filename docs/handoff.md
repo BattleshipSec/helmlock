@@ -31,7 +31,7 @@ User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass
 
 ## Next
 
-**Detection v2** (`docs/plan-detection-v2.md`, DECISIONS #175): D0 is done; continue with D1 (the secrets engine).
+**Detection v2** (`docs/plan-detection-v2.md`, DECISIONS #175): D0 and D1 (the secrets engine) are done; continue with D2 (`classes` and `origin` on events).
 
 Phase C is done. What remains is listed in `docs/phase-c-dod.md` → "Still open" and in `docs/MAINTAINER_TODO.md`: the maintainer's real-agent captures (`helmlock hook-fields`), one run per real SIEM, pinning the pySigma tools, managed paths on real machines, and the release. Act on what they report; anything new beyond Phase C needs a plan the maintainer approves.
 

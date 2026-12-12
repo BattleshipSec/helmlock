@@ -1,6 +1,6 @@
 # Detection v2: upgrading helmlock's detection logic
 
-_Status: **approved 2026-12-12** (DECISIONS #175). Milestones D0 to D6 below; D0 (this plan, MITRE ATLAS in the controls catalog) is done._
+_Status: **approved 2026-12-12** (DECISIONS #175). Milestones D0 to D6 below; D0 (this plan, MITRE ATLAS in the controls catalog) and D1 (the secrets engine, DECISIONS #176) are done._
 
 ## Context
 

@@ -219,7 +219,7 @@ struct RuleFile {
     /// What happens when the hook can't decide (Phase C fail modes).
     #[serde(default)]
     fail: Option<FailPolicy>,
-    /// Expected hosts per secret kind (`secret-destinations.toml`); a user's
+    /// Expected hosts per secret kind (`domains` in `secrets.toml`); a user's
     /// entries extend the built-in lists.
     #[serde(default)]
     secret_destinations: std::collections::BTreeMap<String, Vec<String>>,
@@ -305,9 +305,34 @@ pub struct RuleSet {
 }
 
 /// Expected hosts per secret kind.
-type Destinations = std::collections::BTreeMap<String, Vec<String>>;
+type DestinationMap = std::collections::BTreeMap<String, Vec<String>>;
 
-const BUILTIN_DESTINATIONS: &str = include_str!("../rules/secret-destinations.toml");
+/// Expected hosts per secret kind: the built-in `domains` (rules/secrets.toml)
+/// merged with a user's `[secret_destinations]`, built on first use. Loading
+/// a policy must not start the secret engine: the hook's fast path never
+/// needs it.
+#[derive(Debug, Default)]
+pub(crate) struct Destinations {
+    user: DestinationMap,
+    merged: std::sync::OnceLock<DestinationMap>,
+}
+
+impl Destinations {
+    fn map(&self) -> &DestinationMap {
+        self.merged.get_or_init(|| {
+            let mut m = crate::redact::destinations();
+            for (kind, hosts) in &self.user {
+                let list = m.entry(kind.clone()).or_default();
+                for h in hosts {
+                    if !list.contains(h) {
+                        list.push(h.clone());
+                    }
+                }
+            }
+            m
+        })
+    }
+}
 
 fn compile(rule_id: &str, field: &str, patterns: &[String]) -> Result<Vec<Regex>, RulesError> {
     patterns
@@ -646,10 +671,10 @@ impl RuleSet {
                 def,
             });
         }
-        let mut destinations =
-            parse(BUILTIN_DESTINATIONS, "secret-destinations.toml")?.secret_destinations;
+        // The user's lists; the built-in ones join on first use.
+        let mut user_destinations = DestinationMap::new();
         for (kind, hosts) in user_file.secret_destinations {
-            let list = destinations.entry(kind).or_default();
+            let list = user_destinations.entry(kind).or_default();
             for h in hosts {
                 let h = h.trim().trim_start_matches("*.").to_ascii_lowercase();
                 if !h.is_empty() && !list.contains(&h) {
@@ -659,7 +684,8 @@ impl RuleSet {
         }
         let fingerprint = sha256_hex(
             format!(
-                "engine {ENGINE_VERSION}\0{BUILTIN_RULES}\0{BUILTIN_DESTINATIONS}\0{BUILTIN_PRESETS}\0{}\0{}",
+                "engine {ENGINE_VERSION}\0{BUILTIN_RULES}\0{}\0{BUILTIN_PRESETS}\0{}\0{}",
+                crate::redact::SECRETS_FILE,
                 org.unwrap_or(""),
                 user.unwrap_or("")
             )
@@ -673,7 +699,10 @@ impl RuleSet {
                 Some(org) => user_file.fail.unwrap_or_default().stricter(org),
                 None => user_file.fail.unwrap_or_default(),
             },
-            destinations,
+            destinations: Destinations {
+                user: user_destinations,
+                merged: std::sync::OnceLock::new(),
+            },
             approvals: user_file.approvals.unwrap_or_default(),
             exemptions: Vec::new(),
         })
@@ -977,7 +1006,7 @@ fn context_detail(
         match sd {
             SecretDestination::Unexpected => {
                 let (secret, host, expected) = ctx.sent.iter().find_map(|s| {
-                    let expected = dest.get(&s.kind)?;
+                    let expected = dest.map().get(&s.kind)?;
                     let host = ctx
                         .destinations
                         .iter()
@@ -994,7 +1023,7 @@ fn context_detail(
                 let secret = ctx
                     .sent
                     .iter()
-                    .find(|s| ctx.destinations.is_empty() || !dest.contains_key(&s.kind))?;
+                    .find(|s| ctx.destinations.is_empty() || !dest.map().contains_key(&s.kind))?;
                 detail.push_str(&format!(
                     " It sends a {} to a destination helmlock can't check.",
                     secret.kind

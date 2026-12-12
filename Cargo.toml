@@ -56,6 +56,7 @@ aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "al
 futures-util = { version = "0.3.34", default-features = false }   # SSE stream combinators; already in the tree via axum/hyper
 ed25519-dalek = "3.0.0"                                            # signed ledger checkpoints (plan, M5)
 regex = "1.13.2"                                                   # risk-rule and redaction patterns; linear-time matching on hostile text
+aho-corasick = "1.1.5"                                             # keyword prefilter for the secret detector (detection v2): one pass picks the patterns worth running; already in the build via regex
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }  # risk rules file format (plan)
 
 # dev

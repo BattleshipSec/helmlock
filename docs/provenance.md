@@ -69,7 +69,7 @@ Destinations are the hosts of URLs in the command or input, and bare host names 
 
 ### Where secrets are expected to go
 
-`crates/core/rules/secret-destinations.toml` lists the hosts for each kind of secret (Stripe, GitHub, Anthropic, OpenAI, Slack, Google, AWS). Add your own in `rules.toml`; they extend the built-in lists:
+Each secret type in `crates/core/rules/secrets.toml` lists the hosts it is expected to go to (`domains`): the cloud, AI, payment, code-hosting, CI, chat and database services whose tokens helmlock recognizes. Self-hosted services (Vault, Drone) and generic forms have no list, so they count as "unverified" rather than "unexpected". Add your own in `rules.toml`; they extend the built-in lists:
 
 ```toml
 [secret_destinations]

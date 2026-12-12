@@ -53,7 +53,7 @@
 #   untrusted_input    { sources = ["web", "mcp", "outside_project_file",
 #                        "shell_output"], within = … }: untrusted content was read
 #   secret_destination "unexpected": a secret it sends goes somewhere other
-#                      than its service (secret-destinations.toml);
+#                      than its service (`domains` in secrets.toml);
 #                      "unverified": helmlock can't tell where it goes
 #   first_contact      { what = "domain"|"mcp_server", scope = "session"|"ever" }
 # If the session's history can't be verified, these conditions count as

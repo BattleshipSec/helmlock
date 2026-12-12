@@ -157,6 +157,16 @@ jobs:
             } | tee -a "$GITHUB_STEP_SUMMARY"
           }
           bench "" || { echo "Over the gate; measuring once more."; bench " (second run)"; }
+      - name: Measure the secret detector (bench-secrets)
+        shell: bash
+        run: |
+          set -o pipefail
+          # A loose floor: shared runners are noisy; local runs reach about 29 MB/s.
+          {
+            echo "### Secret detector (${{ matrix.os }})"
+            echo
+            cargo run --release --locked -q -p helmlock-core --example bench_secrets -- --min-mbps 5
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   postgres:
     name: Postgres backend and team server
