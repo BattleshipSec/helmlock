@@ -164,6 +164,8 @@ pub fn simulate(
             project_path: project.as_deref(),
             secret_flow: flow.as_ref(),
             inventory_changes: &changes,
+            classes: &[],
+            origin: None,
             context: None,
         };
         let view = if rules.wants_context(&ri) {

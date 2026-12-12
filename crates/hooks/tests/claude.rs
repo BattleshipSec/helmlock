@@ -505,3 +505,33 @@ fn receipts_are_imported_chained_linked_and_signed() -> R {
     assert_eq!(n, 1);
     Ok(())
 }
+
+/// Detection v2 (D2): rules can condition on the data classes an action
+/// touches; the hook classifies the action only when a rule needs it.
+#[test]
+fn rules_can_condition_on_data_classes() -> R {
+    let tmp = tempfile::tempdir()?;
+    rules(
+        tmp.path(),
+        "[[rule]]\nid = \"custom.no-credential-reads\"\ntitle = \"Credential store read\"\nseverity = \"high\"\nexplanation = \"Reads a credential store.\"\nkinds = [\"file_read\", \"shell_command\"]\nclasses = [\"credential\"]\ndecision = \"block\"\nmessage = \"No credential reads.\"\nguidance = \"Ask the user.\"\n",
+    )?;
+    run(Some(tmp.path()), &pre("true", "t0"), NOW, Instant::now());
+    let read = |path: &str, id: &str| {
+        json!({"session_id": "sess-enf", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo",
+            "tool_name": "Read", "tool_use_id": id, "tool_input": {"file_path": path},
+            "permission_mode": "default"})
+        .to_string()
+        .into_bytes()
+    };
+    let decision = |payload: &[u8]| {
+        let reply = run(Some(tmp.path()), payload, NOW, Instant::now());
+        reply_json(&reply.stdout)["hookSpecificOutput"]["permissionDecision"]
+            .as_str()
+            .unwrap_or("allow")
+            .to_owned()
+    };
+    assert_eq!(decision(&read("/home/dev/.aws/credentials", "t1")), "deny");
+    assert_eq!(decision(&pre("cat ~/.netrc", "t2")), "deny");
+    assert_eq!(decision(&read("/tmp/demo/src/main.rs", "t3")), "allow");
+    Ok(())
+}

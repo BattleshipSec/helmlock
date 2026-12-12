@@ -22,6 +22,11 @@
 #                   server changed (reported with the event; docs/inventory.md)
 #   detector        "prompt_injection": the built-in heuristic detector on a
 #                   tool result; severity follows its confidence (docs/detection.md)
+#   classes         the event carries one of these classes of data (detection v2):
+#                   secret, credential, pii, source_code, config
+#   origin          its content came from one of: user, project_file,
+#                   external_file, web, mcp, command, agent (a tool call
+#                   before it runs is "agent"; its result has the tool's origin)
 # command/path/url/outside_project are checked within ONE simple command (or
 # one tool call), so separate commands can't combine into a false match.
 #

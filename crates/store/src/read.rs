@@ -88,6 +88,14 @@ pub struct EventView {
     pub parent_span_id: Option<String>,
     pub surface: Option<String>,
     pub context: Option<Value>,
+    /// Classes of data the event carries (detection v2): `secret`,
+    /// `credential`, `pii`, `source_code`, `config`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<String>,
+    /// Where its content came from: `user`, `project_file`, `external_file`,
+    /// `web`, `mcp`, `command`, `agent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -361,7 +369,7 @@ pub(crate) const EVENT_COLS: &str =
     text_preview, input_preview, input_blob, output_preview, output_blob,
     output_bytes, output_truncated, exit_code, exit_code_origin, is_error,
     duration_ms, model, file_path, file_change, sources, raw_origin, raw_line,
-    risk_max, trace_id, span_id, parent_span_id, surface, context";
+    risk_max, trace_id, span_id, parent_span_id, surface, context, classes, origin";
 
 fn event_row(r: &Row) -> Result<EventView, Error> {
     let input_preview = r.opt_text(10)?;
@@ -421,6 +429,14 @@ fn event_row(r: &Row) -> Result<EventView, Error> {
             Value::Null => None,
             v => Some(v),
         },
+        classes: match r.json(32)? {
+            Value::Array(a) => a
+                .into_iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        },
+        origin: r.opt_text(33)?,
     })
 }
 

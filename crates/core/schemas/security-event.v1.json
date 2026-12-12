@@ -37,7 +37,16 @@
         "kind": { "type": "string" },
         "tool": { "type": "string" },
         "summary": { "type": "string", "description": "Redacted and truncated. Render as text." },
-        "event_id": { "type": "string" }
+        "event_id": { "type": "string" },
+        "classes": {
+          "type": "array",
+          "items": { "enum": ["secret", "credential", "pii", "source_code", "config"] },
+          "description": "Classes of data the event carries (detection v2)."
+        },
+        "origin": {
+          "enum": ["user", "project_file", "external_file", "web", "mcp", "command", "agent"],
+          "description": "Where the event's content came from (detection v2)."
+        }
       }
     },
     "why": { "type": "string" },

@@ -80,7 +80,7 @@ Every encoder starts from one **canonical security event**, published as a JSON 
 - `id`, the idempotency key, and `type`, `time`, `severity`;
 - `agent`, `session_id`, `project`, and the OpenTelemetry-compatible `trace_id` and `span_id`;
 - the `rules` (id, title, control tags), and the `decision`, `phase` and `enforced`;
-- the `action` (kind, tool, redacted summary) and the one-sentence `why`;
+- the `action` (kind, tool, redacted summary, and for actions and findings the data `classes` and content `origin`) and the one-sentence `why`;
 - the `approval` (step, verdict, scope, channel, time to answer, suspicious) or the `integrity_kind`.
 
 ## Formats
@@ -140,7 +140,7 @@ ca_file = "/etc/ssl/acme-ca.pem"        # optional: a private CA
 | **Elastic** | `_bulk` `create` into `logs-helmlock.{action,finding,audit}-<namespace>`, with `_id` set to the event id, so a re-sent event is a 409 that counts as delivered. <br>• ECS: `@timestamp`, `event.*` (findings and integrity events are `event.kind: alert`), `rule.*`, `process.command_line`, `file.path` or `url.full`, `trace.id`. <br>• The canonical event under `helmlock`. <br>• Per-item errors: a refused item is quarantined, and a 429 or 5xx is retried. |
 | **Datadog** | Logs intake v2 with `ddsource: helmlock`, `service`, `ddtags` (type, severity, agent, decision), and `status` from the severity. Datadog rejects logs older than 18 hours, so older events are sent with the current time and their real time in `original_time`. |
 | **Microsoft Sentinel** | The Logs Ingestion API, authenticated with Entra ID client credentials (the token is cached and refreshed). <br>• Records use ASIM fields: `EventSchema` is `AgentEvent` (actions), `AlertEvent` (findings) or `AuditEvent` (decisions, approvals, integrity), plus `EventResult`, `EventSeverity`, `EventOriginalUid`, `EventProduct`, `RuleName`, `ActingAppName`, and the canonical event in `AdditionalFields`. <br>• [`content/sentinel/helmlock-dcr.json`](../content/sentinel/helmlock-dcr.json) creates the `Helmlock_CL` table and a `kind: Direct` DCR (no DCE needed). Give the app registration **Monitoring Metrics Publisher** on the DCR. |
-| **syslog** | RFC 5424 with the registered `origin` and `meta` elements, and the canonical JSON or **`CEF:0`** as the message. <br>• Sent over **TLS (6514)** by default, with octet counting. Plain TCP and UDP only by explicit choice: UDP is lossy and spoofable. <br>• CEF puts the command in `cs1` (label `command`), the session in `cs2`, and escapes header and extension values per the spec. <br>• `HOSTNAME` is `-` unless you set `hostname`. |
+| **syslog** | RFC 5424 with the registered `origin` and `meta` elements, and the canonical JSON or **`CEF:0`** as the message. <br>• Sent over **TLS (6514)** by default, with octet counting. Plain TCP and UDP only by explicit choice: UDP is lossy and spoofable. <br>• CEF puts the command in `cs1` (label `command`), the session in `cs2`, the data classes in `cs3` (label `classes`) and the origin in `cs4` (label `origin`), and escapes header and extension values per the spec. <br>• `HOSTNAME` is `-` unless you set `hostname`. |
 
 **Each was tested against a mock receiver in CI.** One manual run against each real service is a maintainer step (`docs/MAINTAINER_TODO.md`).
 

@@ -5,6 +5,7 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Detection v2 (in progress; see docs/plan-detection-v2.md)
+- Data classification on every event: `classes` (secret, credential store, personal data, source code, config) and `origin` (you, a project file, a file outside the project, the web, an MCP server, command output, the agent). Shown as chips in the replay, searchable (`class:credential origin:external_file`), usable in rules (`classes = [...]`, `origin = [...]`, also in the hook), and included in SIEM output (`action.classes`, `action.origin`; CEF `cs3`/`cs4`). Existing events are classified once on upgrade.
 - Secret detection covers about 90 kinds (up from 9 provider formats): cloud, AI, payment, code hosting, CI/CD and package registries, observability, chat and webhooks, database tokens and connection strings, PGP, PuTTY and age keys, and a generic high-entropy rule. The types are data (`crates/core/rules/secrets.toml`), each with the hosts it's expected to go to. A keyword prefilter and on-demand compilation keep the hook as fast as before (measured back to back). Every type has positive and negative test cases; a benign corpus measures 0 false positives. Existing data is re-redacted once on upgrade.
 - References and placeholders (`${VAR}`, `<your-key>`, `os.environ[…]`) and names about a secret (`secret_name`, `password_hash`) are no longer reported as secrets.
 - MITRE ATLAS (v2026.11) joins SOC 2 and the OWASP Agentic Top 10 as a verified control framework.

@@ -26,8 +26,9 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 
 **Session:** `id, agent, project_path, git_branch, title, started_at, ended_at, models[], tokens{input, output, cache_read, cache_creation}, cost_usd, action_count, files_changed, event_count, risk_max, risk_counts`.
 
-**Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}, risks[], trace_id, span_id, parent_span_id, surface, context`.
+**Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}, risks[], trace_id, span_id, parent_span_id, surface, context, classes[], origin`.
 - `trace_id`, `span_id`, `parent_span_id`, `surface` and `context` are the event model v2 fields (`docs/event-schema.md`).
+- `classes` (`secret`, `credential`, `pii`, `source_code`, `config`) and `origin` (`user`, `project_file`, `external_file`, `web`, `mcp`, `command`, `agent`) classify the data an event carries and where its content came from (detection v2). They are derived at import; omitted when empty.
 - `input` is parsed JSON when the preview is complete; when `input_truncated` is set, it's the cut preview as a string.
 - `risks[]`: `{rule_id, severity, title, explanation, owasp_id, heuristic, controls[]}`, highest severity first. `explanation` ends with the matched evidence, which is redacted. `controls` lists the control references the finding is evidence for (`SOC2:CC8.1`, `OWASP-ASI:ASI02`; see `docs/controls.md`); `owasp_id` repeats the OWASP one. `heuristic: true` marks rules that can misfire.
 - Session `risk_max` is the highest event severity, and `risk_counts` counts events per highest severity, e.g. `{"high": 2, "low": 5}`.
@@ -63,6 +64,7 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
   - `kind:shell|edit|read|prompt|assistant|thinking|mcp|fetch|subagent|result|error|system`
   - `path:.env`: file paths, and shell commands containing the text.
   - `surface:operational|cognitive|contextual`: the AgentTrace surface (see `docs/event-schema.md`).
+  - `class:secret|credential|pii|source_code|config` and `origin:user|project_file|external_file|web|mcp|command|agent`: data classification (detection v2).
   - `control:SOC2:CC8.1` or `control:OWASP-ASI`: findings that are evidence for a control or framework.
   - `risk:any`, `risk:high` (that level or above), or `risk:secret-read` (a rule-id prefix).
   - `project:<substring>`, `session:<id prefix>`

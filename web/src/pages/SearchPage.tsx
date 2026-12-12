@@ -13,7 +13,7 @@ import { BadQuery, eventHref, searchEvents, type SnippetSegment } from "@/lib/ap
 import { formatDateTime, plural, projectName, relativeTime } from "@/lib/format";
 import { replace, usePathname, useSearchParams } from "@/lib/router";
 
-const EXAMPLES = ["id_rsa", ".env", '"rm -rf"', "tool:Bash risk:high", "path:.github kind:edit", "risk:secret-read"];
+const EXAMPLES = ["id_rsa", ".env", '"rm -rf"', "tool:Bash risk:high", "path:.github kind:edit", "risk:secret-read", "class:credential origin:external_file"];
 
 /** Highlighted snippet. Text only: hits are <mark> elements, never markup from data. */
 export function Snippet({ segments }: { segments: SnippetSegment[] }) {
@@ -74,7 +74,9 @@ export function SearchPage() {
             <code className="font-mono">tool:</code> <code className="font-mono">kind:</code>{" "}
             <code className="font-mono">path:</code> <code className="font-mono">risk:</code>{" "}
             <code className="font-mono">project:</code> <code className="font-mono">session:</code>{" "}
-            <code className="font-mono">after:</code> <code className="font-mono">before:</code>
+
+            <code className="font-mono">class:</code> (secret, credential, pii, source_code, config){" "}
+            <code className="font-mono">origin:</code> (web, mcp, external_file, project_file, command, user)
           </p>
         </div>
       </PageHeader>

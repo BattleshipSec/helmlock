@@ -317,6 +317,30 @@ pub fn evaluate_explained(
     provenance: Option<&context::Provenance>,
 ) -> (Verdict, String) {
     let e = &action.event;
+    // Classes and origin (detection v2), only when a rule uses them.
+    let class = if rules.uses_classification() {
+        let call = helmlock_core::classify::Call {
+            kind: e.kind,
+            tool_name: e.tool_name.as_deref(),
+            input: e.input.as_ref(),
+            file_path: e.file.as_ref().map(|f| f.path.as_str()),
+        };
+        let mut texts: Vec<String> = e.input.iter().map(|v| v.to_string()).collect();
+        texts.extend(e.output.as_ref().map(|o| o.preview.clone()));
+        helmlock_core::classify::classify(&helmlock_core::classify::Facts {
+            kind: e.kind,
+            call,
+            parent: None,
+            has_output: e.output.is_some(),
+            project: action.project.as_deref(),
+            secret_found: texts
+                .iter()
+                .any(|t| !helmlock_core::redact::find(t).is_empty()),
+            pii_found: false,
+        })
+    } else {
+        Default::default()
+    };
     let input = RiskInput {
         kind: e.kind,
         tool_name: e.tool_name.as_deref(),
@@ -326,6 +350,8 @@ pub fn evaluate_explained(
         project_path: action.project.as_deref(),
         secret_flow: provenance.and_then(|p| p.flow.as_ref()),
         inventory_changes: &[],
+        classes: &class.classes,
+        origin: class.origin,
         context: provenance.map(|p| &p.view),
     };
     let tags = if all {

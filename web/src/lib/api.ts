@@ -101,9 +101,14 @@ export interface AgentEvent {
   surface?: Surface | null;
   /** External-resource metadata (URLs, domains, SQL), when derivable. */
   context?: EventContext | null;
+  /** Detection v2: classes of data the event carries, and where its content came from. */
+  classes?: DataClass[];
+  origin?: Origin | null;
 }
 
 export type Surface = "operational" | "cognitive" | "contextual";
+export type DataClass = "secret" | "credential" | "pii" | "source_code" | "config";
+export type Origin = "user" | "project_file" | "external_file" | "web" | "mcp" | "command" | "agent";
 
 export interface EventContext {
   urls?: string[];

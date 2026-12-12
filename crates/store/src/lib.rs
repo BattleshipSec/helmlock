@@ -5,6 +5,7 @@
 pub mod backend;
 pub mod blobs;
 pub mod canary;
+mod classify;
 mod context;
 pub mod crypto;
 pub mod db;
@@ -162,6 +163,7 @@ impl Store {
         )
         .map_err(|e| Error::Rules(e.to_string()))?;
         enrich::backfill(&conn)?;
+        classify::backfill(&conn)?;
         let secret_key = secrets::load_or_create_key(&conn, true)?;
         risk::refresh(&conn, &rules)?;
         Ok(Self {

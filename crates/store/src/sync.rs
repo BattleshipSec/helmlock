@@ -236,6 +236,8 @@ const COLUMNS: &[(&str, &[&str])] = &[
             "span_id",
             "parent_span_id",
             "surface",
+            "classes",
+            "origin",
             "context",
         ],
     ),

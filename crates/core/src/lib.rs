@@ -7,6 +7,7 @@
 pub mod approval;
 pub mod canary;
 pub mod chain;
+pub mod classify;
 pub mod context;
 pub mod controls;
 pub mod guard;

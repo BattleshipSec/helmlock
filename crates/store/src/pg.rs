@@ -26,7 +26,11 @@ use crate::{Error, ledger, read, search};
 const ORG_DDL: &str = include_str!("../migrations-pg/0001_org.sql");
 const VISIBILITY_DDL: &str = include_str!("../migrations-pg/0002_visibility.sql");
 /// Additions applied to every org schema, new or existing (idempotent).
-const UPGRADE_DDL: &str = include_str!("../migrations-pg/0003_anchoring.sql");
+const UPGRADE_DDL: &str = concat!(
+    include_str!("../migrations-pg/0003_anchoring.sql"),
+    "\n",
+    include_str!("../migrations-pg/0004_classification.sql"),
+);
 
 /// Apply [`UPGRADE_DDL`] to an org's schema (search path already set),
 /// once per process and organization.

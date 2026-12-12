@@ -1143,3 +1143,23 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **References and placeholders:** the older `.env` and code-assignment patterns now skip references and placeholders and names about a secret (`secret_name`, `password_hash`, `tokenizer`), the same filter as the generic rule, but without its "digit and letter" requirement (real passwords may have no digit). This took the benign corpus from 4 of 40 samples with findings to 0.
      - **Test cases are templates** (`{N:class}`, expanded from a fixed seed), so the repository never holds a secret-shaped literal. `{_}` expands to nothing and splits a long literal prefix (a PEM header, `sk-ant-`), as `concat!` does in Rust tests; the safety scanner caught five such prefixes before the first commit. A test fails if any kind lacks positive or negative cases, if a pattern doesn't compile, or if the generated table in `docs/secrets.md` drifts.
      - `REDACTION_VERSION` is 2, so stored previews are re-redacted once.
+
+## Detection v2, D2: data classification on events (2026-12-12)
+
+177. **`classes` and `origin` are derived at import and stored with the event. They are not part of the agent-neutral `Event` model** (`crates/core/src/classify.rs`, `crates/store/src/classify.rs`).
+     - **Derived, not reported:** adapters don't know where content came from relative to the project, or what the secret detector found in the full content. So the store classifies each event right after its secret sightings and before its rules run, and saves both in `events.classes` (a JSON array) and `events.origin` (migration 0013).
+       - The core `Event` struct and its JSON Schema are unchanged, which avoided touching 13 struct literals and every adapter.
+       - The fields appear in the API's event view and in the SIEM schema (`action.classes`, `action.origin`).
+       - Older events are classified once, by a keyset-paginated backfill recorded in `meta.classification`.
+     - **Origin is where the content came from:**
+       - a tool call before it runs is `agent`;
+       - its result takes the tool's origin: a file read inside or outside the project, `web`, `mcp`, or `command`;
+       - generic tools are judged by name (search and fetch tools are `web`; read, grep, glob and ls tools by their paths).
+     - **Classes:**
+       - `secret`: the secret detector found a value;
+       - `credential`: a credential-store path (SSH, cloud CLIs, `.env`, keystores, browser stores);
+       - `source_code` and `config`: by file type;
+       - `pii`: reserved until the PII detector (D4).
+     - **Rules** condition on them with `classes = [...]` and `origin = [...]`, at import and in the hook. The hook classifies an action only when some rule uses these conditions (`RuleSet::uses_classification`), so the fast path is unchanged.
+     - **Postgres:** org schemas get the columns through the idempotent upgrade DDL (`0004_classification.sql`), and sync allows them.
+     - **SIEM:** the canonical event, OCSF (in `unmapped`), Splunk, ECS and ASIM carry them as part of the canonical event; CEF uses `cs3`/`cs4`. OCSF's data-classification object isn't used yet; mapping to it is a later option.

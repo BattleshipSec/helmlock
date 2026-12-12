@@ -77,25 +77,31 @@ impl<'a> IngestWriter<'a> {
     }
 
     /// Evaluate the risk rules for a newly inserted event.
+    /// The session's project directory (cached per import).
+    fn project(&mut self, session_id: &str) -> Result<Option<String>, Error> {
+        if !self.projects.contains_key(session_id) {
+            let p: Option<String> = self
+                .conn
+                .prepare_cached("SELECT project_path FROM sessions WHERE id = ?1")?
+                .query_row([session_id], |r| r.get(0))
+                .optional()?
+                .flatten();
+            self.projects.insert(session_id.to_owned(), p);
+        }
+        Ok(self.projects.get(session_id).cloned().flatten())
+    }
+
     fn tag(
         &mut self,
         e: &Event,
         flow: Option<&helmlock_core::secrets::SecretFlow>,
         changes: &[helmlock_core::inventory::InventoryChange],
+        class: &helmlock_core::classify::Classification,
     ) -> Result<(), Error> {
         let Some(rules) = self.rules else {
             return Ok(());
         };
-        if !self.projects.contains_key(&e.session_id) {
-            let p: Option<String> = self
-                .conn
-                .prepare_cached("SELECT project_path FROM sessions WHERE id = ?1")?
-                .query_row([&e.session_id], |r| r.get(0))
-                .optional()?
-                .flatten();
-            self.projects.insert(e.session_id.clone(), p);
-        }
-        let project = self.projects.get(&e.session_id).cloned().flatten();
+        let project = self.project(&e.session_id)?;
         let input = RiskInput {
             kind: e.kind,
             tool_name: e.tool_name.as_deref(),
@@ -105,6 +111,8 @@ impl<'a> IngestWriter<'a> {
             project_path: project.as_deref(),
             secret_flow: flow,
             inventory_changes: changes,
+            classes: &class.classes,
+            origin: class.origin,
             context: None,
         };
         crate::risk::tag_event(self.conn, rules, &input, e.id.as_str(), e.timestamp)?;
@@ -242,11 +250,20 @@ impl<'a> IngestWriter<'a> {
                 }
                 _ => None,
             };
+            // Classes and origin (detection v2), after the sightings and
+            // before the rules, which may depend on them.
+            let class = match upsert {
+                Upsert::Inserted | Upsert::Merged => {
+                    let project = self.project(&e.session_id)?;
+                    crate::classify::apply(self.conn, e, project.as_deref())?
+                }
+                Upsert::Unchanged => Default::default(),
+            };
             match upsert {
                 Upsert::Inserted => {
                     crate::inventory::record_use(self.conn, e)?;
                     let changes = tool_changes.remove(e.id.as_str()).unwrap_or_default();
-                    self.tag(e, flow.as_ref(), &changes)?;
+                    self.tag(e, flow.as_ref(), &changes, &class)?;
                     crate::search::index_event(self.conn, e.id.as_str())?;
                 }
                 Upsert::Merged => {

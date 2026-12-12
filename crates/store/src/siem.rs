@@ -37,6 +37,12 @@ fn integrity_severity(kind: &str) -> &'static str {
     }
 }
 
+/// A stored `classes` column (a JSON array) as a list.
+fn classes_of(json: Option<String>) -> Vec<String> {
+    json.and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default()
+}
+
 fn summary_of(input: Option<&str>, file: Option<&str>) -> String {
     let text = file.or(input).unwrap_or("");
     let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -72,7 +78,7 @@ pub fn fetch(
             let mut s = conn.prepare(
                 "SELECT t.rowid, t.event_id, t.rule_id, t.severity, t.title, t.explanation, t.controls,
                         e.ts, e.session_id, e.kind, e.tool_name, e.input_preview, e.file_path,
-                        e.trace_id, e.span_id, s.agent, s.project_path
+                        e.trace_id, e.span_id, s.agent, s.project_path, e.classes, e.origin
                  FROM risk_tags t JOIN events e ON e.id = t.event_id JOIN sessions s ON s.id = e.session_id
                  WHERE t.rowid > ?1 ORDER BY t.rowid LIMIT ?2",
             )?;
@@ -106,6 +112,8 @@ pub fn fetch(
                     tool: r.get(10)?,
                     summary: summary_of(input.as_deref(), file.as_deref()),
                     event_id: Some(event_id),
+                    classes: classes_of(r.get(17)?),
+                    origin: r.get(18)?,
                 });
                 e.trace_id = r.get(13)?;
                 e.span_id = r.get(14)?;
@@ -141,6 +149,7 @@ pub fn fetch(
                     tool: r.get(10)?,
                     summary: r.get(11)?,
                     event_id: r.get(2)?,
+                    ..ActionRef::default()
                 });
                 e.rules = serde_json::from_str::<Vec<Value>>(&rules)
                     .unwrap_or_default()
@@ -178,6 +187,7 @@ pub fn fetch(
                     tool: None,
                     summary: r.get(7)?,
                     event_id: None,
+                    ..ActionRef::default()
                 });
                 e.why = r.get::<_, Option<String>>(8)?.unwrap_or_default();
                 e.approval = Some(ApprovalRef {
@@ -223,7 +233,7 @@ pub fn fetch(
                 .join(",");
             let mut s = conn.prepare(&format!(
                 "SELECT e.rowid, e.id, e.ts, e.session_id, e.kind, e.tool_name, e.input_preview,
-                        e.file_path, e.trace_id, e.span_id, e.risk_max, s.agent, s.project_path
+                        e.file_path, e.trace_id, e.span_id, e.risk_max, s.agent, s.project_path, e.classes, e.origin
                  FROM events e JOIN sessions s ON s.id = e.session_id
                  WHERE e.rowid > ?1 AND e.kind IN ({kinds}) ORDER BY e.rowid LIMIT ?2"
             ))?;
@@ -239,6 +249,8 @@ pub fn fetch(
                     tool: r.get(5)?,
                     summary: summary_of(input.as_deref(), file.as_deref()),
                     event_id: Some(id),
+                    classes: classes_of(r.get(13)?),
+                    origin: r.get(14)?,
                 });
                 e.trace_id = r.get(8)?;
                 e.span_id = r.get(9)?;

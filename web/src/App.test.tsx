@@ -181,6 +181,9 @@ describe("Session replay", () => {
     expect(within(feed).getByText("cargo build")).toBeInTheDocument();
     expect(within(feed).getByText("exit 101")).toBeInTheDocument();
     expect(within(feed).getAllByText("best-effort").length).toBeGreaterThan(0);
+    // Detection v2: where the content came from and what kind of data it is.
+    const chips = within(feed).getAllByLabelText("Data classification");
+    expect(chips.some((c) => c.textContent?.includes("command output") && c.textContent.includes("secret"))).toBe(true);
 
     const active = (i: number) => articles[i]?.firstElementChild?.className ?? "";
     // n/N jump between risky items: the failing Bash (medium), then the edit (high).

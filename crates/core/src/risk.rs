@@ -100,6 +100,14 @@ struct RuleDef {
     /// reported with the event (`server_version`, `tool_description`).
     #[serde(default)]
     inventory_change: Vec<crate::inventory::InventoryChange>,
+    /// Fires only on events carrying one of these classes of data
+    /// (`secret`, `credential`, `pii`, `source_code`, `config`; detection v2).
+    #[serde(default)]
+    classes: Vec<crate::classify::DataClass>,
+    /// Fires only on events whose content came from one of these origins
+    /// (`user`, `project_file`, `external_file`, `web`, `mcp`, `command`, `agent`).
+    #[serde(default)]
+    origin: Vec<crate::classify::Origin>,
     /// What happens when the rule matches (Phase C); default `observe`.
     #[serde(default)]
     decision: Option<Decision>,
@@ -747,6 +755,14 @@ impl RuleSet {
     /// Who asks for an `ask` matched by these rules: `helmlock` if any of
     /// them that asks wants helmlock (or the team), else the agent's own
     /// prompt.
+    /// Whether any rule conditions on `classes` or `origin` (the hook only
+    /// classifies an action when one does).
+    pub fn uses_classification(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|r| !r.def.classes.is_empty() || !r.def.origin.is_empty())
+    }
+
     pub fn ask_via(&self, ids: &[String]) -> crate::policy::AskVia {
         use crate::policy::AskVia;
         self.rules
@@ -839,6 +855,10 @@ pub struct RiskInput<'a> {
     pub secret_flow: Option<&'a SecretFlow>,
     /// Tool or MCP server changes reported with this event (A7).
     pub inventory_changes: &'a [crate::inventory::InventoryChange],
+    /// Classes of data the event carries (detection v2, D2).
+    pub classes: &'a [crate::classify::DataClass],
+    /// Where the event's content came from (detection v2, D2).
+    pub origin: Option<crate::classify::Origin>,
     /// Session context for provenance conditions (Phase C, C2). `None`:
     /// not available, and rules with `[rule.context]` don't match.
     pub context: Option<&'a crate::context::ContextView>,
@@ -1048,6 +1068,44 @@ fn context_detail(
     Some(detail)
 }
 
+/// The file paths an action touches: the tool's file path, and paths in a
+/// shell command's operands or a tool's input (as the rules see them).
+pub fn paths(
+    kind: EventKind,
+    tool_name: Option<&str>,
+    input: Option<&Value>,
+    file_path: Option<&str>,
+) -> Vec<String> {
+    let ri = RiskInput {
+        kind,
+        tool_name,
+        input,
+        file_path,
+        output: None,
+        project_path: None,
+        secret_flow: None,
+        inventory_changes: &[],
+        classes: &[],
+        origin: None,
+        context: None,
+    };
+    let facts = Facts::of(&ri);
+    let mut out: Vec<String> = file_path.map(str::to_owned).into_iter().collect();
+    for p in facts.units.iter().flat_map(|u| u.paths.iter()) {
+        if !out.contains(p) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+/// Whether `path` is outside the project directory (home and system paths
+/// count as outside when the project is unknown), as `outside_project`
+/// rules decide it.
+pub fn outside_project(path: &str, project: Option<&str>) -> bool {
+    is_outside(path, project)
+}
+
 /// The hosts an action sends to or fetches from: URLs in a shell command
 /// or a fetch's `url`, and bare host names given to network programs
 /// (`curl example.com`). Local hosts are included; callers filter.
@@ -1065,6 +1123,8 @@ pub fn destinations(
         project_path: None,
         secret_flow: None,
         inventory_changes: &[],
+        classes: &[],
+        origin: None,
         context: None,
     };
     let facts = Facts::of(&ri);
@@ -1139,6 +1199,12 @@ impl Rule {
             return None;
         }
         if !self.re().tool.is_empty() && !input.tool_name.is_some_and(|t| any(&self.re().tool, t)) {
+            return None;
+        }
+        if !d.classes.is_empty() && !input.classes.iter().any(|c| d.classes.contains(c)) {
+            return None;
+        }
+        if !d.origin.is_empty() && !input.origin.is_some_and(|o| d.origin.contains(&o)) {
             return None;
         }
         let mut evidence: Option<String> = None;
@@ -1506,6 +1572,8 @@ mod tests {
                 project_path: Some(PROJECT),
                 secret_flow: None,
                 inventory_changes: &[],
+                classes: &[],
+                origin: None,
                 context: None,
             },
             &mut MemorySeen::default(),
@@ -1528,6 +1596,8 @@ mod tests {
                 project_path: Some(PROJECT),
                 secret_flow: None,
                 inventory_changes: &[],
+                classes: &[],
+                origin: None,
                 context: None,
             },
             &mut MemorySeen::default(),
@@ -1675,6 +1745,8 @@ mod tests {
                     project_path: Some(r"D:\work\app"),
                     secret_flow: None,
                     inventory_changes: &[],
+                    classes: &[],
+                    origin: None,
                     context: None,
                 },
                 &mut MemorySeen::default(),
@@ -1754,6 +1826,8 @@ mod tests {
                     project_path: Some(PROJECT),
                     secret_flow: None,
                     inventory_changes: &[],
+                    classes: &[],
+                    origin: None,
                     context: None,
                 },
                 &mut seen,
@@ -1775,6 +1849,8 @@ mod tests {
                     project_path: None,
                     secret_flow: None,
                     inventory_changes: &[],
+                    classes: &[],
+                    origin: None,
                     context: None,
                 },
                 seen,
@@ -1795,6 +1871,8 @@ mod tests {
                 project_path: None,
                 secret_flow: None,
                 inventory_changes: &[],
+                classes: &[],
+                origin: None,
                 context: None,
             },
             &mut MemorySeen::default(),
@@ -1854,6 +1932,8 @@ command = ['^deploy\b']
                 project_path: None,
                 secret_flow: None,
                 inventory_changes: &[],
+                classes: &[],
+                origin: None,
                 context: None,
             },
             &mut MemorySeen::default(),
@@ -1882,6 +1962,8 @@ command = ['^deploy\b']
                     project_path: None,
                     secret_flow: None,
                     inventory_changes: &[],
+                    classes: &[],
+                    origin: None,
                     context: None,
                 },
                 &mut MemorySeen::default(),
@@ -1914,6 +1996,8 @@ command = ['^deploy\b']
                 project_path: Some(PROJECT),
                 secret_flow: None,
                 inventory_changes: &[],
+                classes: &[],
+                origin: None,
                 context: None,
             },
             &mut MemorySeen::default(),
@@ -1964,6 +2048,8 @@ command = ['^deploy\b']
                     project_path: None,
                     secret_flow: None,
                     inventory_changes: &[],
+                    classes: &[],
+                    origin: None,
                     context: None,
                 },
                 &mut MemorySeen::default(),
@@ -2057,6 +2143,8 @@ mod readme_example {
                         project_path: None,
                         secret_flow: None,
                         inventory_changes: &[],
+                        classes: &[],
+                        origin: None,
                         context: None,
                     },
                     &mut MemorySeen::default(),
@@ -2184,6 +2272,8 @@ block = "open"
                 project_path: Some("/tmp/demo-home/proj"),
                 secret_flow: None,
                 inventory_changes: &[],
+                classes: &[],
+                origin: None,
                 context: None,
             },
             &mut MemorySeen::default(),
@@ -2312,6 +2402,8 @@ mod provenance {
                         project_path: Some("/tmp/demo"),
                         secret_flow: Some(&flow),
                         inventory_changes: &[],
+                        classes: &[],
+                        origin: None,
                         context: Some(&view),
                     },
                     &mut MemorySeen::default(),
@@ -2356,6 +2448,8 @@ mod provenance {
                 project_path: None,
                 secret_flow: Some(&flow),
                 inventory_changes: &[],
+                classes: &[],
+                origin: None,
                 context: Some(&unknown),
             },
             &mut MemorySeen::default(),

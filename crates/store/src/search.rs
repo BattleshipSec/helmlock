@@ -93,6 +93,9 @@ pub struct Query {
     pub kinds: Vec<String>,
     /// AgentTrace surfaces: operational, cognitive, contextual.
     pub surfaces: Vec<String>,
+    /// Data classes (`class:secret`) and origins (`origin:web`), detection v2.
+    pub classes: Vec<String>,
+    pub origins: Vec<String>,
     pub paths: Vec<String>,
     pub risk: Option<RiskFilter>,
     /// Control references or frameworks (`SOC2:CC8.1`, `OWASP-ASI`).
@@ -195,6 +198,18 @@ pub fn parse(q: &str) -> Result<Query, QueryError> {
             "surface" => query.surfaces.push(
                 helmlock_core::trace::Surface::parse(&value.to_ascii_lowercase())
                     .ok_or_else(|| QueryError(format!("surface: unknown surface {value:?} (try operational, cognitive or contextual)")))?
+                    .as_str()
+                    .to_owned(),
+            ),
+            "class" => query.classes.push(
+                helmlock_core::classify::DataClass::parse(&value.to_ascii_lowercase().replace('-', "_"))
+                    .ok_or_else(|| QueryError(format!("class: unknown class {value:?} (try secret, credential, pii, source_code or config)")))?
+                    .as_str()
+                    .to_owned(),
+            ),
+            "origin" => query.origins.push(
+                helmlock_core::classify::Origin::parse(&value.to_ascii_lowercase().replace('-', "_"))
+                    .ok_or_else(|| QueryError(format!("origin: unknown origin {value:?} (try user, project_file, external_file, web, mcp, command or agent)")))?
                     .as_str()
                     .to_owned(),
             ),
@@ -396,6 +411,28 @@ pub fn run(db: &dyn Db, q: &Query, limit: i64, offset: i64) -> Result<Results, E
             .map(|s| arg(DbValue::Text(s.clone())))
             .collect();
         wheres.push(format!("e.surface IN ({})", ps.join(",")));
+    }
+    if !q.origins.is_empty() {
+        let ps: Vec<String> = q
+            .origins
+            .iter()
+            .map(|o| arg(DbValue::Text(o.clone())))
+            .collect();
+        wheres.push(format!("e.origin IN ({})", ps.join(",")));
+    }
+    if !q.classes.is_empty() {
+        // `classes` is a JSON array of known words; any of the asked ones.
+        let ps: Vec<String> = q
+            .classes
+            .iter()
+            .map(|c| {
+                format!(
+                    "e.classes LIKE {}",
+                    arg(DbValue::Text(format!("%\"{c}\"%")))
+                )
+            })
+            .collect();
+        wheres.push(format!("({})", ps.join(" OR ")));
     }
     for path in &q.paths {
         let p = arg(DbValue::Text(like_contains(path)));

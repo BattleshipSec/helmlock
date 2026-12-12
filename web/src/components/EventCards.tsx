@@ -23,7 +23,7 @@ import {
 import { Chip, ControlTags, HeuristicChip, RiskBadge } from "@/components/Chips";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
-import { chainHref, type AgentEvent, type Decision, type RiskTag } from "@/lib/api";
+import { chainHref, type AgentEvent, type DataClass, type Decision, type Origin, type RiskTag } from "@/lib/api";
 import { describeDecision, useDecisionsFor, type DecisionTone } from "@/lib/decisions";
 import { Link } from "@/components/Link";
 import { formatBytes, formatDuration, formatTime, plural, shortModel } from "@/lib/format";
@@ -228,6 +228,7 @@ function ToolCard({ call, result }: { call: AgentEvent; result: AgentEvent | nul
         }
       >
         <ToolBody call={call} result={result} />
+        <DataChips call={call} result={result} />
         <TraceDetails call={call} result={result} />
       </Collapsible>
     </div>
@@ -452,6 +453,55 @@ function RiskNotes({ risks }: { risks: RiskTag[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const CLASS_LABEL: Record<DataClass, string> = {
+  secret: "secret",
+  credential: "credential store",
+  pii: "personal data",
+  source_code: "source code",
+  config: "config",
+};
+
+const ORIGIN_LABEL: Record<Origin, string> = {
+  user: "from you",
+  project_file: "project file",
+  external_file: "file outside the project",
+  web: "web",
+  mcp: "MCP server",
+  command: "command output",
+  agent: "agent",
+};
+
+/** Detection v2: where the content came from and what kind of data it is. */
+function DataChips({ call, result }: { call: AgentEvent; result: AgentEvent | null }) {
+  // The result says where the content came from; the call says what the agent did.
+  const origin = result?.origin ?? call.origin ?? null;
+  const classes = [...new Set([...(call.classes ?? []), ...(result?.classes ?? [])])];
+  if (!classes.length && (!origin || origin === "agent")) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px]" aria-label="Data classification">
+      {origin && origin !== "agent" ? (
+        <span className="rounded-full border px-2 py-0.5 text-muted-foreground" title="Where this content came from">
+          {ORIGIN_LABEL[origin] ?? origin}
+        </span>
+      ) : null}
+      {classes.map((c) => (
+        <span
+          key={c}
+          className={cn(
+            "rounded-full border px-2 py-0.5",
+            c === "secret" || c === "credential" || c === "pii"
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              : "text-muted-foreground",
+          )}
+          title="Kind of data"
+        >
+          {CLASS_LABEL[c] ?? c}
+        </span>
+      ))}
+    </div>
   );
 }
 

@@ -257,6 +257,8 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
             project_path: project.as_deref(),
             secret_flow: flow.as_ref(),
             inventory_changes: &changes,
+            classes: &[],
+            origin: None,
             context: None,
         };
         if tag_event(conn, rules, &ri, &id, ts)? != Severity::None {
@@ -325,6 +327,8 @@ pub(crate) fn tag_stored(
         project_path: project.as_deref(),
         secret_flow: flow.as_ref(),
         inventory_changes: &changes,
+        classes: &[],
+        origin: None,
         context: None,
     };
     tag_event(conn, rules, &ri, event_id, ts)

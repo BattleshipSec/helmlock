@@ -76,6 +76,8 @@ export function sampleEvents(): AgentEvent[] {
     exit_code: 101,
     exit_code_origin: "parsed_from_text",
     output: { preview: "Exit code 101\n" + XSS.img, bytes: 40, truncated: false, has_full: false },
+    origin: "command",
+    classes: ["secret"],
     risk_max: "medium",
     risks: [
       {

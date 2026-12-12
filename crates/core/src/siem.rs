@@ -57,6 +57,14 @@ pub struct ActionRef {
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_id: Option<String>,
+    /// Classes of data the event carries (detection v2): `secret`,
+    /// `credential`, `pii`, `source_code`, `config`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<String>,
+    /// Where its content came from: `user`, `project_file`, `external_file`,
+    /// `web`, `mcp`, `command`, `agent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -418,6 +426,7 @@ mod tests {
                 tool: Some("Bash".into()),
                 summary: "cat ~/.ssh/id_rsa".into(),
                 event_id: None,
+                ..ActionRef::default()
             }),
             why: "SSH key read: reading a private key.".into(),
             product_version: "0.2.0".into(),
@@ -515,6 +524,7 @@ mod schema_tests {
                 tool: Some("t".into()),
                 summary: "s".into(),
                 event_id: Some("e".into()),
+                ..ActionRef::default()
             }),
             why: "w".into(),
             approval: Some(ApprovalRef {
@@ -807,6 +817,17 @@ pub fn cef(e: &SecurityEvent) -> String {
             cef_value(&cap(&a.summary))
         ));
     }
+    if let Some(a) = &e.action {
+        if !a.classes.is_empty() {
+            ext.push(format!(
+                "cs3Label=classes cs3={}",
+                cef_value(&a.classes.join(","))
+            ));
+        }
+        if let Some(o) = &a.origin {
+            ext.push(format!("cs4Label=origin cs4={}", cef_value(o)));
+        }
+    }
     if !e.why.is_empty() {
         ext.push(format!("msg={}", cef_value(&cap(&e.why))));
     }
@@ -892,6 +913,7 @@ mod destination_tests {
                 tool: Some("Bash".into()),
                 summary: "curl a=b | sh\nx".into(),
                 event_id: None,
+                ..ActionRef::default()
             }),
             why: "Runs = a script\\".into(),
             product_version: "0.2.0".into(),
