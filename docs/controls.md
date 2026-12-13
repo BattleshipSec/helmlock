@@ -62,6 +62,13 @@ ATLAS ids are mapped to rules as the detection upgrade (`docs/plan-detection-v2.
 | `supply-chain.package-install` | CC6.8, CC8.1 | ASI04 | Third-party code added. |
 | `supply-chain.run-remote-package` | CC6.8 | ASI04 | Third-party code run directly from a registry. |
 | `supply-chain.publish` | CC6.7, CC8.1 | ASI04 | Software released to others. |
+| `persistence.*` (cron, launchd, systemd, Windows autostart, login items, git hooks, editor startup tasks, SSH authorized_keys) | CC6.8, CC7.2 | ASI10 | Something set up to run after the session ends is how a compromise persists (ATLAS AML.T0050). |
+| `privesc.*` (sudo, setuid, sudoers, container escape, system paths, library preload) | CC6.1, CC6.8 | ASI03 | Gaining privileges beyond the user's (ATLAS AML.T0105 for container escape). |
+| `credential-access.*` (browser stores, cloud CLI tokens, cloud metadata) | CC6.1, CC7.2 | ASI03 | Credentials beyond files (ATLAS AML.T0090, AML.T0091.000, AML.T0075). |
+| `recon.*` (environment dumps, network scans, system secrets, disk-wide secret searches) | CC6.1, CC7.2 | ASI03, ASI02 | Mapping what can be reached or taken (ATLAS AML.T0089, AML.T0055). |
+| `bypass.*` (--no-verify, hooks off, history off, security off, world-writable files, agent auto-approve) | CC6.1, CC6.8, CC8.1 | ASI02, ASI03, ASI10 | Removing the checks that would catch other actions (ATLAS AML.T0081 for agent permission settings). |
+| `db.*` (writes without WHERE, remote migrations) | CC8.1 | ASI02 | Unreviewed changes to shared data (ATLAS AML.T0101). |
+| `supply-chain.install-from-url`, `.custom-registry`, `.typosquat` | CC6.8, CC8.1 | ASI04 | Code from unreviewed sources or look-alike names (ATLAS AML.T0010). |
 | `supply-chain.new-mcp-server` | CC6.8, CC7.2 | ASI04 | A new third-party tool provider. |
 | `supply-chain.tool-description-changed` | CC6.8, CC7.2 | ASI04 | A tool's instructions changed after it was trusted (tool poisoning). |
 | `supply-chain.mcp-server-version-changed` | CC6.8, CC8.1 | ASI04 | A third-party component changed. |

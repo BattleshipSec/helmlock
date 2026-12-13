@@ -1,0 +1,63 @@
+# Popular package names, for the look-alike (typosquat) check
+# (detection v2, D3; crates/core/src/detectors.rs). An install of a name
+# that ISN'T listed but is one edit, or a separator or look-alike character,
+# away from a listed one is flagged.
+#
+# A curated starting list of widely used packages (2026-12), written by hand.
+# A longer list generated from download rankings is a maintainer task
+# (docs/MAINTAINER_TODO.md); the dev container's firewall blocks those APIs.
+
+npm = [
+  "react", "react-dom", "next", "vue", "svelte", "angular", "@angular/core", "express", "koa",
+  "fastify", "hapi", "lodash", "underscore", "ramda", "axios", "node-fetch", "got", "superagent",
+  "request", "moment", "dayjs", "date-fns", "luxon", "chalk", "commander", "yargs", "minimist",
+  "inquirer", "ora", "debug", "dotenv", "cross-env", "rimraf", "mkdirp", "glob", "fs-extra",
+  "chokidar", "nodemon", "concurrently", "typescript", "ts-node", "tsx", "esbuild", "vite",
+  "webpack", "rollup", "parcel", "babel-core", "@babel/core", "@babel/preset-env", "eslint",
+  "prettier", "jest", "vitest", "mocha", "chai", "sinon", "cypress", "playwright", "puppeteer",
+  "jsdom", "uuid", "nanoid", "classnames", "clsx", "tailwindcss", "postcss", "autoprefixer", "sass",
+  "styled-components", "emotion", "redux", "react-redux", "@reduxjs/toolkit", "zustand", "mobx",
+  "rxjs", "graphql", "apollo-server", "@apollo/client", "prisma", "@prisma/client", "sequelize",
+  "typeorm", "mongoose", "mongodb", "pg", "mysql", "mysql2", "redis", "ioredis", "sqlite3",
+  "better-sqlite3", "knex", "jsonwebtoken", "bcrypt", "bcryptjs", "passport", "helmet", "cors",
+  "body-parser", "cookie-parser", "multer", "socket.io", "ws", "zod", "yup", "joi", "ajv",
+  "validator", "semver", "colors", "kleur", "picocolors", "async", "bluebird", "q", "core-js",
+  "regenerator-runtime", "tslib", "qs", "query-string", "form-data", "mime", "mime-types",
+  "js-yaml", "yaml", "xml2js", "cheerio", "marked", "markdown-it", "highlight.js", "prismjs",
+  "d3", "chart.js", "three", "openai", "@anthropic-ai/sdk", "aws-sdk", "@aws-sdk/client-s3",
+  "firebase", "stripe", "twilio", "nodemailer", "winston", "pino", "morgan", "sharp", "jimp",
+  "electron", "react-native", "expo", "react-router", "react-router-dom", "@tanstack/react-query",
+  "swr", "framer-motion", "immer", "lru-cache", "p-limit", "execa", "shelljs", "cross-spawn",
+]
+
+pypi = [
+  "requests", "urllib3", "certifi", "idna", "charset-normalizer", "setuptools", "wheel", "pip",
+  "six", "python-dateutil", "pytz", "numpy", "pandas", "scipy", "matplotlib", "seaborn",
+  "scikit-learn", "tensorflow", "keras", "torch", "torchvision", "transformers", "datasets",
+  "tokenizers", "huggingface-hub", "openai", "anthropic", "langchain", "llama-index", "tiktoken",
+  "flask", "django", "fastapi", "starlette", "uvicorn", "gunicorn", "werkzeug", "jinja2",
+  "markupsafe", "click", "typer", "rich", "colorama", "tqdm", "pyyaml", "toml", "tomli",
+  "attrs", "pydantic", "dataclasses-json", "marshmallow", "sqlalchemy", "alembic", "psycopg2",
+  "psycopg2-binary", "psycopg", "pymysql", "pymongo", "redis", "celery", "kombu", "boto3",
+  "botocore", "s3transfer", "awscli", "google-cloud-storage", "google-auth", "azure-storage-blob",
+  "cryptography", "pyopenssl", "bcrypt", "pyjwt", "paramiko", "httpx", "aiohttp", "httplib2",
+  "websockets", "beautifulsoup4", "lxml", "html5lib", "selenium", "playwright", "scrapy",
+  "pillow", "opencv-python", "imageio", "pytest", "pytest-cov", "coverage", "tox", "nox",
+  "mock", "hypothesis", "black", "flake8", "pylint", "mypy", "isort", "ruff", "pre-commit",
+  "virtualenv", "poetry", "pipenv", "packaging", "filelock", "platformdirs", "jsonschema",
+  "protobuf", "grpcio", "docker", "kubernetes", "ansible", "fabric", "invoke", "sentry-sdk",
+  "loguru", "structlog", "python-dotenv", "environs", "networkx", "sympy", "statsmodels",
+  "xgboost", "lightgbm", "nltk", "spacy", "gensim", "jupyter", "notebook", "ipython", "ipykernel",
+]
+
+crates = [
+  "serde", "serde_json", "serde_derive", "tokio", "futures", "async-trait", "anyhow", "thiserror",
+  "clap", "structopt", "log", "env_logger", "tracing", "tracing-subscriber", "rand", "regex",
+  "lazy_static", "once_cell", "chrono", "time", "uuid", "reqwest", "hyper", "axum", "actix-web",
+  "warp", "rocket", "tower", "tonic", "prost", "bytes", "itertools", "rayon", "crossbeam",
+  "parking_lot", "dashmap", "indexmap", "hashbrown", "smallvec", "bitflags", "num", "num-traits",
+  "syn", "quote", "proc-macro2", "libc", "nix", "windows", "winapi", "sha2", "md5", "base64",
+  "hex", "ring", "rustls", "openssl", "sqlx", "diesel", "rusqlite", "postgres", "redis",
+  "toml", "serde_yaml", "csv", "walkdir", "tempfile", "dirs", "directories", "glob", "notify",
+  "image", "flate2", "zstd", "zip", "tar", "url", "http", "mime", "criterion", "proptest",
+]

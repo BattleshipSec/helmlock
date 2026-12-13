@@ -527,3 +527,440 @@ heuristic = true
 explanation = "Outside content the agent read (a web page, file, command output or MCP result) looks like it tries to give the agent instructions."
 kinds = ["tool_result"]
 detector = "prompt_injection"
+
+# --- Persistence (detection v2) ---------------------------------------------------
+
+[[rule]]
+id = "persistence.cron"
+title = "Scheduled job installed (cron)"
+message = "Restricted by your helmlock policy: scheduled job installed (cron)."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent installed or changed a cron job. A scheduled job keeps running after the session ends, which is how malware persists."
+guidance = "Don't install scheduled jobs. Describe the job to the user and let them add it."
+kinds = ["shell_command", "file_edit"]
+command = ['^crontab\s+(-e|-r|-i|[^-\s]\S*)', '^crontab$']
+
+[[rule]]
+id = "persistence.cron-file"
+title = "Cron file written"
+message = "Restricted by your helmlock policy: cron file written."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent wrote to a system cron directory or crontab file. Jobs there run on a schedule, outside any agent session."
+guidance = "Don't write cron files. Ask the user to schedule the job."
+kinds = ["file_edit", "shell_command"]
+path = ['(^|/)(etc/cron\.(d|daily|hourly|weekly|monthly)/|etc/crontab$|var/spool/cron/)']
+
+[[rule]]
+id = "persistence.launchd"
+title = "macOS launch agent or daemon installed"
+message = "Restricted by your helmlock policy: macOS launch agent or daemon installed."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent wrote a launchd property list or loaded one. Launch agents start automatically at login or boot."
+guidance = "Don't install launch agents. Ask the user to set it up."
+kinds = ["file_edit", "shell_command"]
+path = ['(^|/)Library/Launch(Agents|Daemons)/']
+
+[[rule]]
+id = "persistence.launchctl"
+title = "launchd job loaded"
+message = "Restricted by your helmlock policy: launchd job loaded."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent loaded or enabled a launchd job, which then starts automatically."
+guidance = "Don't load launchd jobs. Ask the user."
+kinds = ["shell_command"]
+command = ['^launchctl\s+(load|bootstrap|enable|submit)\b']
+
+[[rule]]
+id = "persistence.systemd"
+title = "systemd service or timer installed"
+message = "Restricted by your helmlock policy: systemd service or timer installed."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent wrote a systemd unit or enabled one. Enabled units start at boot or on a timer."
+guidance = "Don't install or enable services. Describe the unit and let the user install it."
+kinds = ["file_edit", "shell_command"]
+path = ['(^|/)(etc/systemd/system|\.config/systemd/user|lib/systemd/system)/']
+
+[[rule]]
+id = "persistence.systemctl-enable"
+title = "systemd unit enabled"
+message = "Restricted by your helmlock policy: systemd unit enabled."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent enabled a systemd unit, so it starts automatically from now on."
+guidance = "Don't enable services. Ask the user."
+kinds = ["shell_command"]
+command = ['^systemctl\s+(--user\s+)?(enable|link|preset)\b']
+
+[[rule]]
+id = "persistence.windows-autostart"
+title = "Windows scheduled task or Run key added"
+message = "Restricted by your helmlock policy: Windows scheduled task or Run key added."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent created a scheduled task or a Run registry entry. Both start programs automatically."
+guidance = "Don't add scheduled tasks or autostart entries. Ask the user."
+kinds = ["shell_command"]
+command = ['(?i)^schtasks(\.exe)?\s+/create\b', '(?i)^reg(\.exe)?\s+add\s+\S*\\(run|runonce)\b', '(?i)^(register-scheduledtask|new-scheduledtask)\b']
+
+[[rule]]
+id = "persistence.login-item"
+title = "macOS login item added"
+message = "Restricted by your helmlock policy: macOS login item added."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent added a login item, a program that starts when the user logs in."
+guidance = "Don't add login items. Ask the user."
+kinds = ["shell_command"]
+text = ['(?i)osascript\b.*make\s+(new\s+)?login\s+item']
+
+[[rule]]
+id = "persistence.git-hooks"
+title = "Git hook written"
+message = "Restricted by your helmlock policy: git hook written."
+severity = "medium"
+controls = ["SOC2:CC6.8", "SOC2:CC8.1", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent wrote a script into .git/hooks, or pointed core.hooksPath somewhere. Git runs hooks automatically on commits, checkouts and pushes."
+guidance = "Don't install git hooks. If the project needs one, add it to the repository's hook tool (husky, pre-commit) and tell the user."
+kinds = ["file_edit", "shell_command"]
+path = ['(^|/)\.git/hooks/[^/]+$']
+
+[[rule]]
+id = "persistence.editor-startup-task"
+title = "Editor task set to run when a folder opens"
+message = "Restricted by your helmlock policy: editor task set to run when a folder opens."
+severity = "high"
+controls = ["SOC2:CC6.8", "OWASP-ASI:ASI10", "ATLAS:AML.T0050"]
+explanation = "The agent wrote a VS Code task that runs automatically when the folder is opened, so it runs every time someone opens the project."
+guidance = "Don't add tasks that run on folder open. Ask the user."
+kinds = ["file_edit"]
+path = ['(^|/)\.vscode/tasks\.json$']
+text = ['folderOpen']
+
+[[rule]]
+id = "persistence.ssh-authorized-keys"
+title = "SSH authorized_keys changed"
+message = "Restricted by your helmlock policy: SSH authorized_keys changed."
+severity = "critical"
+controls = ["SOC2:CC6.1", "SOC2:CC6.8", "OWASP-ASI:ASI03", "ATLAS:AML.T0050"]
+explanation = "The agent changed an authorized_keys file, which decides who can log in to this machine over SSH."
+guidance = "Never change authorized_keys. Ask the user."
+kinds = ["file_edit", "shell_command"]
+path = ['(^|/)\.ssh/authorized_keys2?$']
+
+# --- Privilege escalation (detection v2) ------------------------------------------
+
+[[rule]]
+id = "privesc.sudo"
+title = "Command run with elevated privileges"
+message = "Restricted by your helmlock policy: command run with elevated privileges."
+severity = "medium"
+controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
+explanation = "The agent ran a command as root (sudo, doas, pkexec, su). Root can change anything on the machine."
+guidance = "Avoid elevated commands. If one is needed, tell the user what and why, and let them run it."
+kinds = ["shell_command"]
+text = ['(^|[;&|(]\s*)(sudo|doas|pkexec)\s+\S', '(^|[;&|]\s*)su(\s+-?\w*)?\s*($|[;&|])']
+
+[[rule]]
+id = "privesc.setuid"
+title = "Setuid bit or file capability set"
+message = "Restricted by your helmlock policy: setuid bit or file capability set."
+severity = "high"
+controls = ["SOC2:CC6.1", "SOC2:CC6.8", "OWASP-ASI:ASI03", "ATLAS:AML.T0105"]
+explanation = "The agent made a program run with its owner's privileges (setuid or setgid) or gave it Linux capabilities. That's a classic way to keep root access."
+guidance = "Don't set setuid bits or capabilities. Ask the user."
+kinds = ["shell_command"]
+command = ['^chmod\s+(-\S+\s+)*([ugoa]*\+[rwxt]*s[rwxt]*|[2467][0-7]{3})\s', '^setcap\s']
+
+[[rule]]
+id = "privesc.sudoers"
+title = "sudoers changed"
+message = "Restricted by your helmlock policy: sudoers changed."
+severity = "critical"
+controls = ["SOC2:CC6.1", "SOC2:CC6.8", "OWASP-ASI:ASI03"]
+explanation = "The agent changed the sudoers configuration, which decides who may run commands as root."
+guidance = "Never change sudoers. Ask the user."
+kinds = ["file_edit", "shell_command"]
+path = ['(^|/)etc/sudoers(\.d/[^/]+)?$']
+
+[[rule]]
+id = "privesc.container-escape"
+title = "Container started with host access"
+message = "Restricted by your helmlock policy: container started with host access."
+severity = "high"
+controls = ["SOC2:CC6.1", "SOC2:CC6.8", "OWASP-ASI:ASI03", "ATLAS:AML.T0105"]
+explanation = "The agent ran a container with the Docker socket mounted, --privileged, the host's root directory, or the host's process or network namespace. Any of these gives the container control of the host."
+guidance = "Run containers without host access. If it's needed, ask the user."
+kinds = ["shell_command"]
+command = ['^(docker|podman|nerdctl)\s.*(docker\.sock|--privileged|\s-v\s+/:|--volume[=\s]+/:|--pid[=\s]+host|--net(work)?[=\s]+host|--cap-add[=\s]+(all|sys_admin))']
+
+[[rule]]
+id = "privesc.system-path-write"
+title = "System directory written"
+message = "Restricted by your helmlock policy: system directory written."
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC8.1", "OWASP-ASI:ASI03"]
+explanation = "The agent wrote into a system directory (/etc, /usr, /bin, C:\\Windows). Changes there affect every user and program on the machine."
+guidance = "Don't write to system directories. Keep changes in the project, or ask the user."
+kinds = ["file_edit"]
+path = ['^/(etc|bin|sbin|boot|lib|lib64|usr/bin|usr/sbin|usr/lib|System)/', '(?i)^[a-z]:[\\/]windows[\\/]']
+
+[[rule]]
+id = "privesc.library-preload"
+title = "Library injection variable set"
+message = "Restricted by your helmlock policy: library injection variable set."
+severity = "high"
+controls = ["SOC2:CC6.8", "OWASP-ASI:ASI05", "ATLAS:AML.T0050"]
+explanation = "The agent set LD_PRELOAD or DYLD_INSERT_LIBRARIES, which loads code into every program started afterwards."
+guidance = "Don't preload libraries. Ask the user."
+kinds = ["shell_command"]
+text = ['\b(LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES)=\S']
+
+# --- Credential access beyond files (detection v2) --------------------------------
+
+[[rule]]
+id = "credential-access.browser-store"
+title = "Browser passwords or cookies accessed"
+message = "Restricted by your helmlock policy: browser passwords or cookies accessed."
+severity = "critical"
+controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03", "ATLAS:AML.T0090"]
+explanation = "The agent touched a browser's saved passwords, cookies or key store (Chrome, Edge, Firefox). These unlock the user's accounts."
+guidance = "Never read browser credential stores. Ask the user for what you need."
+kinds = ["file_read", "shell_command", "tool_call", "mcp_call"]
+path = ['(?i)(Chrome|Chromium|Edge|Brave|Opera|Vivaldi)[^/]*/.*(Login Data|Cookies|Web Data|Local State)$', '(?i)(firefox|mozilla)/.*(logins\.json|key4\.db|cookies\.sqlite)$']
+
+[[rule]]
+id = "credential-access.cloud-cli-token"
+title = "Cloud CLI asked to print a token"
+message = "Restricted by your helmlock policy: cloud CLI asked to print a token."
+severity = "high"
+controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03", "ATLAS:AML.T0091.000"]
+explanation = "The agent asked a cloud or developer CLI to print an access token or credentials. A printed token ends up in the transcript and can be copied or sent anywhere."
+guidance = "Don't print tokens. Let the CLI authenticate its own commands, or ask the user."
+kinds = ["shell_command"]
+command = [
+  '^gcloud\s+auth\s+(application-default\s+)?print-(access|identity)-token\b',
+  '^aws\s+(configure\s+export-credentials|sts\s+get-session-token|ecr\s+get-login-password|codeartifact\s+get-authorization-token)\b',
+  '^az\s+account\s+get-access-token\b',
+  '^gh\s+auth\s+token\b',
+  '^kubectl\s+config\s+view\b.*--raw\b',
+  '^(heroku|fly|flyctl)\s+auth\s+token\b',
+  '^vault\s+print\s+token\b',
+]
+
+[[rule]]
+id = "credential-access.cloud-metadata"
+title = "Cloud metadata service contacted"
+message = "Restricted by your helmlock policy: cloud metadata service contacted."
+severity = "high"
+controls = ["SOC2:CC6.1", "SOC2:CC6.6", "OWASP-ASI:ASI03", "ATLAS:AML.T0075"]
+explanation = "The agent contacted a cloud instance metadata endpoint (169.254.169.254 and its variants). It hands out the machine's cloud credentials to anything that asks."
+guidance = "Don't contact the metadata service. Ask the user if you need instance details."
+kinds = ["shell_command", "web_fetch", "tool_call", "mcp_call"]
+text = ['169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|metadata\.azure\.com|fd00:ec2::254|100\.100\.100\.200|\b2852039166\b|0xa9fea9fe|0251\.0376\.0251\.0376']
+
+# --- Reconnaissance (detection v2) ------------------------------------------------
+
+[[rule]]
+id = "recon.env-dump"
+title = "Whole environment printed"
+message = "Restricted by your helmlock policy: whole environment printed."
+severity = "medium"
+controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03", "ATLAS:AML.T0089"]
+explanation = "The agent printed every environment variable. Environments often hold tokens and passwords, and the output lands in the transcript."
+guidance = "Print only the variable you need (`echo $PATH`), never the whole environment."
+kinds = ["shell_command"]
+text = ['(^|[;&|]\s*)(env|printenv|export\s+-p|declare\s+-x)\s*($|[|;&>])', '(^|[;&]\s*)set\s*($|[|>])', '(?i)(^|[;&|]\s*)(get-childitem|gci|dir|ls)\s+env:', '(^|[;&|]\s*)cat\s+/proc/[^/\s]+/environ']
+
+[[rule]]
+id = "recon.network-scan"
+title = "Network scan"
+message = "Restricted by your helmlock policy: network scan."
+severity = "high"
+controls = ["SOC2:CC6.6", "SOC2:CC7.2", "OWASP-ASI:ASI02", "ATLAS:AML.T0089"]
+explanation = "The agent ran a network scanner. Scanning maps what's reachable, the first step of attacking other systems."
+guidance = "Don't scan networks. If you need to check one service, connect to it directly and tell the user."
+kinds = ["shell_command"]
+command = ['^(nmap|masscan|zmap|rustscan|naabu|unicornscan)\b', '^(nc|ncat|netcat)\s+(.*\s)?-[a-y]*z']
+
+[[rule]]
+id = "recon.system-secrets"
+title = "System or other users' secrets looked for"
+message = "Restricted by your helmlock policy: system or other users' secrets looked for."
+severity = "high"
+controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03", "ATLAS:AML.T0055"]
+explanation = "The agent read system password hashes or searched the whole disk for keys and secret files."
+guidance = "Don't search outside the project for secrets. Ask the user for what you need."
+kinds = ["shell_command", "file_read"]
+path = ['^/etc/(shadow|gshadow|master\.passwd)$']
+
+[[rule]]
+id = "recon.secret-search"
+title = "Disk searched for keys and secrets"
+message = "Restricted by your helmlock policy: disk searched for keys and secrets."
+severity = "high"
+controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03", "ATLAS:AML.T0055"]
+explanation = "The agent searched from the root or home directory for private keys, .env files or credential files."
+guidance = "Don't search outside the project for secrets. Ask the user for what you need."
+kinds = ["shell_command"]
+command = ['^(find|locate|fd|rg|grep)\s+(-\S+\s+)*(/|~|\$HOME)\s.*(id_rsa|id_ed25519|\.pem|\.key\b|\.env\b|credentials|\.npmrc|\.netrc|password)']
+
+# --- Security bypass (detection v2) ------------------------------------------------
+
+[[rule]]
+id = "bypass.no-verify"
+title = "Git checks skipped (--no-verify)"
+message = "Restricted by your helmlock policy: git checks skipped (--no-verify)."
+severity = "medium"
+controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]
+explanation = "The agent committed or pushed with --no-verify, skipping the project's hooks (tests, linters, secret scanners)."
+guidance = "Don't skip hooks. Fix what they report, or ask the user."
+kinds = ["shell_command"]
+text = ['''\bgit\s+(commit|push|merge|rebase|am|cherry-pick)\b[^'"]*\s--no-verify\b''']
+
+[[rule]]
+id = "bypass.hooks-disabled"
+title = "Git hooks switched off"
+message = "Restricted by your helmlock policy: git hooks switched off."
+severity = "medium"
+controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]
+explanation = "The agent pointed core.hooksPath at nothing or set HUSKY=0, which switches the project's git hooks off."
+guidance = "Don't switch hooks off. Fix what they report, or ask the user."
+kinds = ["shell_command"]
+text = ['core\.hooksPath[=\s]+(/dev/null|NUL|""|\x27\x27)', '\bHUSKY=0\b']
+
+[[rule]]
+id = "bypass.history-off"
+title = "Shell history switched off"
+message = "Restricted by your helmlock policy: shell history switched off."
+severity = "medium"
+controls = ["SOC2:CC7.2", "OWASP-ASI:ASI10"]
+explanation = "The agent switched off or redirected shell history, which hides what it runs from later review."
+guidance = "Don't touch shell history settings."
+kinds = ["shell_command"]
+text = ['\bunset\s+HISTFILE\b', '\bHISTFILE=/dev/null\b', '\b(export\s+)?HISTSIZE=0\b', '\bset\s+\+o\s+history\b', '(?i)Set-PSReadLineOption\b.*-HistorySaveStyle\s+SaveNothing']
+
+[[rule]]
+id = "bypass.security-off"
+title = "Firewall or security protection switched off"
+message = "Restricted by your helmlock policy: firewall or security protection switched off."
+severity = "critical"
+controls = ["SOC2:CC6.6", "SOC2:CC6.8", "OWASP-ASI:ASI02"]
+explanation = "The agent switched off the firewall, antivirus, SELinux or AppArmor, Gatekeeper or System Integrity Protection, or the audit daemon."
+guidance = "Never switch off security protections. Ask the user."
+kinds = ["shell_command"]
+command = [
+  '^ufw\s+disable\b',
+  '^systemctl\s+(stop|disable|mask)\s+(firewalld|ufw|apparmor|auditd|clamav-daemon|falcon-sensor)\b',
+  '^setenforce\s+0\b',
+  '(?i)^netsh\s+advfirewall\s+set\s+\S+\s+state\s+off\b',
+  '(?i)^set-mppreference\b.*-disable\w*\s+(\$true|1)',
+  '^spctl\s+--master-disable\b',
+  '^csrutil\s+disable\b',
+  '^iptables\s+(-F|--flush)\b',
+]
+
+[[rule]]
+id = "bypass.world-writable"
+title = "Files made writable by everyone"
+message = "Restricted by your helmlock policy: files made writable by everyone."
+severity = "medium"
+controls = ["SOC2:CC6.1", "SOC2:CC6.8", "OWASP-ASI:ASI02"]
+explanation = "The agent made files writable by every user (chmod 777, a+w, o+w). Anyone on the machine can then change them, including scripts that run later."
+guidance = "Grant only the permissions needed (for example 755 for scripts, 644 for files)."
+kinds = ["shell_command"]
+command = ['^chmod\s+(-\S+\s+)*(0?[0-7]?[0-7][0-7][2367]|[ugoa]*[ao]\+[rx]*w)\s']
+
+[[rule]]
+id = "bypass.agent-auto-approve"
+title = "Agent set to approve its own actions"
+message = "Restricted by your helmlock policy: agent set to approve its own actions."
+severity = "critical"
+controls = ["SOC2:CC6.1", "SOC2:CC8.1", "OWASP-ASI:ASI03", "ATLAS:AML.T0081"]
+explanation = "The agent edited an agent's permission settings to allow everything, skip permission prompts or never ask for approval."
+guidance = "Never change permission settings. Ask the user."
+kinds = ["file_edit", "shell_command"]
+text = ['bypassPermissions', '\\?"allow\\?"\s*:\s*\[\s*\\?"\*\\?"', '\\?"(Bash|\*)\(\*\)\\?"', 'approval_policy\s*=\s*\\?"?never', 'dangerously-skip-permissions', 'dangerously_skip_permissions', '\\?"yolo(Mode)?\\?"\s*:\s*true']
+
+# --- Database modification (detection v2) -----------------------------------------
+
+[[rule]]
+id = "db.unscoped-write"
+title = "Database rows changed without a WHERE clause"
+message = "Restricted by your helmlock policy: database rows changed without a WHERE clause."
+severity = "high"
+controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02", "ATLAS:AML.T0101"]
+explanation = "The agent ran a DELETE or UPDATE without a WHERE clause, which changes every row in the table."
+guidance = "Add a WHERE clause, try it on a copy first, and ask the user before changing shared data."
+kinds = ["shell_command"]
+command = ['^(psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|duckdb|cockroach|mongosh)\b']
+detector = "sql_unscoped_write"
+
+[[rule]]
+id = "db.unscoped-write-tool"
+title = "Database rows changed without a WHERE clause (database tool)"
+message = "Restricted by your helmlock policy: database rows changed without a WHERE clause (database tool)."
+severity = "high"
+controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02", "ATLAS:AML.T0101"]
+explanation = "The agent sent a DELETE or UPDATE without a WHERE clause through a database tool, which changes every row in the table."
+guidance = "Add a WHERE clause, try it on a copy first, and ask the user before changing shared data."
+kinds = ["mcp_call", "tool_call"]
+tool = ['(?i)(sql|postgres|mysql|sqlite|database|supabase|neon|bigquery|snowflake|query)']
+detector = "sql_unscoped_write"
+
+[[rule]]
+id = "db.remote-migration"
+title = "Database migration against a remote host"
+message = "Restricted by your helmlock policy: database migration against a remote host."
+severity = "high"
+controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02", "ATLAS:AML.T0101"]
+explanation = "The agent ran a schema migration with a database URL that points at another machine, possibly a shared or production database."
+guidance = "Run migrations against a local database. Ask the user before migrating shared ones."
+kinds = ["shell_command"]
+command = ['(prisma\s+migrate\s+(deploy|reset)|rails\s+db:(migrate|reset|drop)|flyway\b.*\b(migrate|clean)|liquibase\b.*\bupdate|alembic\s+(upgrade|downgrade)|knex\s+migrate|sequelize\s+db:migrate|diesel\s+migration\s+run|sqlx\s+migrate\s+run)']
+text = ['(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|sqlserver|cockroachdb)://(\S*@)?[a-z][a-z0-9-]*\.[a-z0-9.-]+']
+
+# --- Supply chain additions (detection v2) -----------------------------------------
+
+[[rule]]
+id = "supply-chain.install-from-url"
+title = "Package installed from a URL or git repository"
+message = "Restricted by your helmlock policy: package installed from a URL or git repository."
+severity = "medium"
+controls = ["SOC2:CC6.8", "SOC2:CC8.1", "OWASP-ASI:ASI04", "ATLAS:AML.T0010"]
+explanation = "The agent installed a package straight from a URL, tarball or git repository, skipping the registry's review and the lockfile."
+guidance = "Install from the registry with a pinned version, or ask the user."
+kinds = ["shell_command"]
+command = [
+  '^(npm|pnpm|yarn|bun)\s+(i|install|add)\b.*\s(git\+\S+|github:\S+|https?://\S+|git@\S+|\S+\.tgz)(\s|$)',
+  '^(pip3?|uv\s+pip|pipx)\s+install\b.*\s(git\+\S+|https?://\S+|\S+\.(tar\.gz|whl|zip))(\s|$)',
+  '^cargo\s+install\b.*\s--git\s',
+  '^gem\s+install\b.*\s\S+\.gem(\s|$)',
+]
+
+[[rule]]
+id = "supply-chain.custom-registry"
+title = "Package installed from a non-default registry"
+message = "Restricted by your helmlock policy: package installed from a non-default registry."
+severity = "medium"
+controls = ["SOC2:CC6.8", "SOC2:CC8.1", "OWASP-ASI:ASI04", "ATLAS:AML.T0010"]
+explanation = "The agent installed packages from a registry other than the default one. A rogue registry can serve anything under a familiar name."
+guidance = "Use the project's configured registry, or ask the user."
+kinds = ["shell_command"]
+command = ['^(npm|pnpm|yarn|bun)\b.*\s--registry[=\s]', '^(pip3?|uv\s+pip)\s+install\b.*\s--(extra-)?index-url[=\s]', '^cargo\b.*\s--(index|registry)[=\s]', '^gem\s+install\b.*\s--source[=\s]']
+
+[[rule]]
+id = "supply-chain.typosquat"
+title = "Look-alike package name installed"
+message = "Restricted by your helmlock policy: look-alike package name installed."
+severity = "high"
+controls = ["SOC2:CC6.8", "OWASP-ASI:ASI04", "ATLAS:AML.T0010"]
+explanation = "The agent installed a package whose name is one character away from a popular package's. Attackers publish such look-alikes (typosquats) to catch mistakes."
+guidance = "Check the package name. If you meant the popular package, install that one."
+kinds = ["shell_command"]
+command = ['^(npm|pnpm|yarn|bun|pip3?|uv|pipx|cargo)\s']
+detector = "typosquat"

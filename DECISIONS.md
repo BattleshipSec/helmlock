@@ -1163,3 +1163,20 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **Rules** condition on them with `classes = [...]` and `origin = [...]`, at import and in the hook. The hook classifies an action only when some rule uses these conditions (`RuleSet::uses_classification`), so the fast path is unchanged.
      - **Postgres:** org schemas get the columns through the idempotent upgrade DDL (`0004_classification.sql`), and sync allows them.
      - **SIEM:** the canonical event, OCSF (in `unmapped`), Splunk, ECS and ASIM carry them as part of the canonical event; CEF uses `cs3`/`cs4`. OCSF's data-classification object isn't used yet; mapping to it is a later option.
+
+## Detection v2, D3: new rule categories (2026-12-13)
+
+178. **36 new rules in seven categories, all at `observe`, each with positive and negative cases** (`crates/core/rules/default.toml`, `crates/core/tests/fixtures/rule_cases.toml`):
+     - persistence (11), privilege escalation (6), credential access (3), reconnaissance (4), security bypass (6), database modification (3), supply chain (3).
+     - Every rule has a message, guidance, SOC 2 and OWASP controls, and an ATLAS technique where one fits.
+     - **The cases caught five pattern bugs before the first commit:**
+       - `sudo` and `env` are unwrapped by the shell parser, so those rules match the raw line (`text`), anchored at command boundaries;
+       - `nc -zv` needed a looser pattern;
+       - `--no-verify` inside a quoted commit message matched after quote removal, so that rule matches the raw line and requires no quote before the flag;
+       - patterns on edited JSON must allow escaped quotes (`\"`).
+     - **Two detectors** run before the action, so they can enforce (`detector = "sql_unscoped_write"`, `detector = "typosquat"`, `crates/core/src/detectors.rs`).
+       - SQL: statements are split on `;`; a `DELETE FROM` or `UPDATE … SET` without `WHERE` matches. It only runs on SQL clients and database tools, because a commit message can say "delete from".
+       - Look-alikes: an install of a name that isn't on the bundled list but is one edit (Damerau-Levenshtein), a separator or a look-alike digit away from one that is. PyPI names are normalized first (PEP 503), so `python_dateutil` is the same package as `python-dateutil`, not a look-alike.
+       - The list (`popular-packages.toml`, about 450 names) is hand-picked for now. A generated top-thousands list needs network access the container lacks, so it's on the maintainer's list.
+     - **Rules that only make sense on content** (VS Code `folderOpen` tasks, auto-approve settings) combine a path or kind with a `text` pattern on the tool input.
+     - The README's examples and `docs/controls.md` list the categories; `rule_cases.rs` fails if any rule in them lacks a positive or a negative case. D6 extends that requirement to every rule.
