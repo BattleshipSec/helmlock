@@ -23,6 +23,7 @@ mod server;
 mod setup;
 mod simulate;
 mod sinks;
+mod skills;
 mod syslog;
 
 use anyhow::Context;
@@ -267,6 +268,23 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Scan agent extensions (skills, commands, subagents, plugins, rules, MCP
+    /// configs) for risky commands, obfuscation and injection-like text; say
+    /// which are new or changed since the last scan (read-only, no network).
+    Skills {
+        /// The project to scan besides the home directory (default: the
+        /// current directory).
+        #[arg(long)]
+        project: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+        /// Show low-severity findings (remote fetches) too.
+        #[arg(long)]
+        all: bool,
+        /// The home directory whose agent folders are scanned (default: yours).
+        #[arg(long)]
+        home: Option<PathBuf>,
+    },
     /// What helmlock covers in each agent (hooks, block, ask, failure modes, gaps).
     Coverage {
         #[arg(long)]
@@ -457,6 +475,12 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Policy { cmd } => policy::run(cmd),
         Command::Sinks { cmd } => sinks::run(cmd),
         Command::Discover { json } => discover::run(json),
+        Command::Skills {
+            project,
+            json,
+            all,
+            home,
+        } => skills::run(project, home, json, all),
         Command::Evidence { cmd } => evidence::run(cmd),
         Command::Canary { cmd } => canary::run(cmd),
         Command::Coverage { json, markdown } => {

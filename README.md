@@ -110,6 +110,7 @@ If `helmlock` isn't found afterwards, open a new terminal (it's installed to `~/
 | `uninstall [--agent X] [--restore-backup]` | Take helmlock's hooks out again; `--restore-backup` puts back the file as it was before install, if it hasn't changed since. |
 | `coverage [--markdown\|--json]` | What helmlock sees and can do in each agent ([docs/enforcement-coverage.md](docs/enforcement-coverage.md)). |
 | `discover [--json]` | AI agents on this machine, which are running, their MCP servers, and whether helmlock's hooks are in place (read-only). |
+| `skills [--project DIR] [--json] [--all]` | Scan the agent extensions on this machine and in a project (skills, slash commands, subagents, plugins, Cursor rules, MCP configurations) for risky commands, obfuscation and injection-like text, and list what's new or changed since the last scan (read-only, no network). |
 | `evidence export --session ID\|--days N` / `evidence verify FILE` | A signed evidence bundle, verifiable offline with `helmlock-verify` or `crates/verify/verify.html` ([docs/evidence-format.md](docs/evidence-format.md)). |
 | `canary add [--kind aws\|env\|ssh\|npm]` | Write a decoy credential file: reading or sending it is a critical finding. |
 | `hook-fields [--agent X]` | List the event and field names (never values) helmlock received from an agent's hooks; safe to share. |

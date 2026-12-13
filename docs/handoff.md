@@ -31,7 +31,7 @@ User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass
 
 ## Next
 
-**Detection v2** (`docs/plan-detection-v2.md`, DECISIONS #175): D0 to D4 are done (secrets engine, classification, 36 new rules, session-aware rules and PII); continue with D5 (skills and plugins scanner), then D6 (corpus for every rule, thresholds, Sigma).
+**Detection v2** (`docs/plan-detection-v2.md`, DECISIONS #175): D0 to D5 are done (secrets engine, classification, 36 new rules, session-aware rules and PII, `helmlock skills`); continue with D6 (corpus for every rule, thresholds, Sigma).
 
 Phase C is done. What remains is listed in `docs/phase-c-dod.md` → "Still open" and in `docs/MAINTAINER_TODO.md`: the maintainer's real-agent captures (`helmlock hook-fields`), one run per real SIEM, pinning the pySigma tools, managed paths on real machines, and the release. Act on what they report; anything new beyond Phase C needs a plan the maintainer approves.
 

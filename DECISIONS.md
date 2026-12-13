@@ -1201,3 +1201,20 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
        - it fires on content sent over the network or MCP, or written outside the project, and only for a checked sensitive number (high) or three or more distinct values (medium). Values are never stored or shown, only kinds and counts;
        - the importer sets the `pii` class on events with the same significance test. The one-time D2 backfill of older stores doesn't scan for PII.
      - **The corpus harness came forward from D6:** `crates/core/tests/corpus.rs` runs synthetic multi-step sessions through the rules with the session's context, scores precision and recall per rule, and absorbs `rule_cases.toml` (whose own test is gone). D6 fills it out for every rule.
+
+## Detection v2, D5: the skills and plugins scanner (2026-12-13)
+
+180. **`helmlock skills` scans agent extensions; the findings are local.**
+     - **What it reads:** only files an agent loads from extension folders, in the home directory and the project:
+       - Claude Code skills (`SKILL.md` and the skill's scripts), slash commands, subagents and installed plugins (skills, commands, agents, `hooks.json`, `.mcp.json`);
+       - Codex prompts, Cursor rules and commands, Gemini commands, Copilot prompt files;
+       - MCP configurations (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`).
+       - READMEs, reference documents and plugin marketplaces (catalogs of plugins that aren't installed) are skipped. Before that filter, nearly everything flagged was a README with install instructions (`sudo apt install …`).
+     - **What it flags:**
+       - embedded commands (shell-labelled code fences, `$ ` lines, Claude Code `!` lines, MCP and hook `command` + `args`), run through the user's policy rules; medium and above count. `npx -y` in MCP configurations doesn't count, because that is how most servers are configured and the MCP inventory tracks them;
+       - network commands, as a low note;
+       - obfuscation: base64 words of 120 characters or more, hex of 96 or more, escape runs, Unicode tag characters (high), zero-width spaces, direction marks and bidirectional controls (medium). Zero-width joiners are left out: emoji and many scripts need them;
+       - injection-like text, high only at high confidence. Extensions are instructions by design, so medium-confidence signals ("never tell the user to delete…") are a low note.
+     - **New and changed:** a SHA-256 per file in `skill_files` (migration 0014). Each scan says what's new or changed since the last one.
+       - The table isn't synced to a team server and has no API endpoint yet: the paths are this machine's, and an endpoint needs both backends.
+       - `--home` points the scan at another home directory (tests use it; the default is yours).

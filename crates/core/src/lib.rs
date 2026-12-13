@@ -30,6 +30,7 @@ pub mod schema;
 pub mod secrets;
 pub mod shell;
 pub mod siem;
+pub mod skills;
 pub mod time;
 pub mod trace;
 

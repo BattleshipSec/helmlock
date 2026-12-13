@@ -28,6 +28,7 @@ pub mod search;
 mod secrets;
 pub mod siem;
 pub mod simulate;
+pub mod skills;
 pub mod sync;
 pub mod team;
 

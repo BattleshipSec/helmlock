@@ -1,6 +1,6 @@
 # Detection v2: upgrading helmlock's detection logic
 
-_Status: **approved 2026-12-12** (DECISIONS #175). Milestones D0 to D6 below; D0 (this plan, MITRE ATLAS in the controls catalog) D1 (the secrets engine, DECISIONS #176) D2 (data classification, DECISIONS #177), D3 (36 new rules in seven categories, DECISIONS #178) and D4 (lethal trifecta, poisoning, runaway limits, PII, DECISIONS #179) are done._
+_Status: **approved 2026-12-12** (DECISIONS #175). Milestones D0 to D6 below; D0 (this plan, MITRE ATLAS in the controls catalog) D1 (the secrets engine, DECISIONS #176) D2 (data classification, DECISIONS #177), D3 (36 new rules in seven categories, DECISIONS #178) D4 (lethal trifecta, poisoning, runaway limits, PII, DECISIONS #179) and D5 (`helmlock skills`, DECISIONS #180) are done._
 
 ## Context
 
