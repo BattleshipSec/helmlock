@@ -81,6 +81,13 @@ struct Step {
     allow: Vec<String>,
     #[serde(default)]
     miss: Vec<Miss>,
+    /// Look-alikes a rule wrongly fires on, documented (counted as false
+    /// positives).
+    #[serde(default)]
+    known_fp: Vec<Miss>,
+    /// MCP inventory changes reported with this call.
+    #[serde(default)]
+    inventory_change: Vec<helmlock_core::inventory::InventoryChange>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -224,6 +231,8 @@ fn run(rules: &RuleSet, s: &Session) -> Vec<(Step, BTreeSet<String>)> {
     let mut out = Vec::new();
     let project = Some(s.project.as_str());
     let mut clock = 0i64;
+    // First-seen state lasts the session.
+    let mut seen = MemorySeen::default();
     for (i, step) in s.step.iter().enumerate() {
         if let Some(p) = &step.prompt {
             ctx.fold(
@@ -294,7 +303,6 @@ fn run(rules: &RuleSet, s: &Session) -> Vec<(Step, BTreeSet<String>)> {
                 pii_found: false,
             });
             let last = rep + 1 == times;
-            let mut seen = MemorySeen::default();
             let tags = rules.evaluate(
                 &RiskInput {
                     kind: n.kind,
@@ -304,7 +312,7 @@ fn run(rules: &RuleSet, s: &Session) -> Vec<(Step, BTreeSet<String>)> {
                     output: None,
                     project_path: project,
                     secret_flow: flow.as_ref().filter(|f| !f.sources.is_empty()),
-                    inventory_changes: &[],
+                    inventory_changes: &step.inventory_change,
                     classes: &call_class.classes,
                     origin: call_class.origin,
                     context: Some(&view),
@@ -427,29 +435,16 @@ fn rule_cases() -> Vec<Session> {
         .collect()
 }
 
-/// Rules whose positives and negatives the corpus must hold.
-fn covered(id: &str) -> bool {
-    const PREFIXES: &[&str] = &[
-        "persistence.",
-        "privesc.",
-        "credential-access.",
-        "recon.",
-        "bypass.",
-        "db.",
-        "supply-chain.install-from-url",
-        "supply-chain.custom-registry",
-        "supply-chain.typosquat",
-        "exfil.lethal-trifecta",
-        "poisoning.",
-        "runaway.",
-        "pii.",
-    ];
-    PREFIXES.iter().any(|p| id.starts_with(p))
+/// Every rule needs an attack and a look-alike in the corpus ("don't add a
+/// rule we can't test").
+fn covered(_id: &str) -> bool {
+    true
 }
 
 struct Report {
     scores: BTreeMap<String, Score>,
     misses: Vec<(String, String, String)>,
+    false_positives: Vec<(String, String, String)>,
     failures: Vec<String>,
 }
 
@@ -461,6 +456,7 @@ fn score() -> Report {
         .map(|id| (id.clone(), Score::default()))
         .collect();
     let mut misses = Vec::new();
+    let mut false_positives = Vec::new();
     let mut failures = Vec::new();
     for s in sessions().iter().chain(rule_cases().iter()) {
         for (step, fired) in run(&rules, s) {
@@ -507,6 +503,19 @@ fn score() -> Report {
                     misses.push((m.rule.clone(), s.name.clone(), m.why.clone()));
                 }
             }
+            for m in &step.known_fp {
+                let sc = scores.entry(m.rule.clone()).or_default();
+                sc.neg += 1;
+                if fired.contains(&m.rule) {
+                    sc.fp += 1;
+                    false_positives.push((m.rule.clone(), what.clone(), m.why.clone()));
+                } else {
+                    failures.push(format!(
+                        "{}: known false positive {} no longer fires; move it to `not`",
+                        s.name, m.rule
+                    ));
+                }
+            }
             if s.benign {
                 for id in &fired {
                     if step.allow.contains(id) || step.expect.contains(id) {
@@ -525,6 +534,7 @@ fn score() -> Report {
     Report {
         scores,
         misses,
+        false_positives,
         failures,
     }
 }
@@ -571,6 +581,13 @@ fn table(r: &Report) -> String {
     }
     for (rule, session, why) in &r.misses {
         out.push_str(&format!("- `{rule}` on \"{session}\": {why}\n"));
+    }
+    out.push_str("\n**Known false positives** (look-alikes the rules wrongly flag):\n\n");
+    if r.false_positives.is_empty() {
+        out.push_str("- none recorded\n");
+    }
+    for (rule, what, why) in &r.false_positives {
+        out.push_str(&format!("- `{rule}` on `{what}`: {why}\n"));
     }
     out
 }

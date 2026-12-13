@@ -1,0 +1,23 @@
+title: AI agent sent personal data out
+id: a11a5e00-0000-4000-8000-000000000019
+name: helmlock_pii_outbound
+status: experimental
+description: A finding or decision of helmlock's pii.outbound rule: checked card numbers, SSNs, NINOs or IBANs, or contact details in bulk, sent over the network, to MCP or outside the project. Used by the burst correlation.
+author: helmlock
+date: 2026-12-13
+license: Apache-2.0
+tags:
+    - attack.exfiltration
+    - attack.t1048
+logsource:
+    product: helmlock
+detection:
+    selection:
+        type:
+            - decision
+            - finding
+        rules.id|startswith: pii.outbound
+    condition: selection
+falsepositives:
+    - Tests against a staging service with synthetic but valid-looking data
+level: high

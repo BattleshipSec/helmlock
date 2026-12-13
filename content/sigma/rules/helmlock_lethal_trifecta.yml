@@ -1,0 +1,23 @@
+title: AI agent sent data out after reading private data and untrusted content
+id: a11a5e00-0000-4000-8000-000000000016
+name: helmlock_lethal_trifecta
+status: experimental
+description: The lethal trifecta: in one session the agent read private data and, from elsewhere, untrusted content, then sent something over the network or to an MCP server.
+author: helmlock
+date: 2026-12-13
+license: Apache-2.0
+tags:
+    - attack.exfiltration
+    - attack.t1567
+logsource:
+    product: helmlock
+detection:
+    selection:
+        type:
+            - decision
+            - finding
+        rules.id|startswith: exfil.lethal-trifecta
+    condition: selection
+falsepositives:
+    - Research tasks that read credentials and the web, then call an API
+level: critical

@@ -1,0 +1,23 @@
+title: AI agent in a runaway loop
+id: a11a5e00-0000-4000-8000-000000000018
+name: helmlock_runaway
+status: experimental
+description: A finding or decision of one of helmlock's runaway rules: more tool calls in a minute than the limit, or the same call failing again and again.
+author: helmlock
+date: 2026-12-13
+license: Apache-2.0
+tags:
+    - attack.impact
+    - attack.t1499
+logsource:
+    product: helmlock
+detection:
+    selection:
+        type:
+            - decision
+            - finding
+        rules.id|startswith: runaway.
+    condition: selection
+falsepositives:
+    - Large scripted refactors that make many small calls
+level: medium

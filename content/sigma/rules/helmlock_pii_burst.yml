@@ -1,0 +1,19 @@
+title: AI agent sending personal data repeatedly
+id: a11a5e00-0000-4000-8000-000000000020
+status: experimental
+description: Three or more actions sending personal data in one session within ten minutes.
+author: helmlock
+date: 2026-12-13
+license: Apache-2.0
+correlation:
+    type: event_count
+    rules:
+        - helmlock_pii_outbound
+    group-by:
+        - session_id
+    timespan: 10m
+    condition:
+        gte: 3
+falsepositives:
+    - A data migration the user asked for
+level: high

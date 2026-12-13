@@ -40,7 +40,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C8b part 1 is done** (DECISIONS #153): team approvals (`crates/store/src/team/approvals.rs`, `TeamAnswer` in `crates/core/src/approval.rs`, `team_approvals_once` in `crates/cli/src/login.rs`, `web/src/pages/TeamApprovalsPage.tsx`).
   - **C8b part 2 is done** (DECISIONS #154): `crates/cli/src/managed.rs`, `crates/store/src/managed.rs`, `docs/managed-install.md`, `docs/mdm/`.
   - **C10 is done** (DECISIONS #155): `docs/phase-c-dod.md`.
-  - **Detection v2 is planned** (DECISIONS #175, `docs/plan-detection-v2.md`). D0 (MITRE ATLAS), D1 (the secrets engine: 92 kinds, DECISIONS #176) D2 (classes and origin on events, DECISIONS #177) D3 (36 new rules, DECISIONS #178) D4 (lethal trifecta, poisoning, runaway limits, PII, DECISIONS #179) and D5 (`helmlock skills`, DECISIONS #180) are done; D6 (corpus for every rule, thresholds, Sigma) is next.
+  - **Detection v2 is planned** (DECISIONS #175, `docs/plan-detection-v2.md`). D0 (MITRE ATLAS), D1 (the secrets engine: 92 kinds, DECISIONS #176) D2 (classes and origin on events, DECISIONS #177) D3 (36 new rules, DECISIONS #178) D4 (lethal trifecta, poisoning, runaway limits, PII, DECISIONS #179) D5 (`helmlock skills`, DECISIONS #180) and D6 (every rule measured, Sigma 0.2.0, DECISIONS #181) are done: detection v2 is complete.
   - **Next:** whatever the maintainer reports from the open checks in `docs/phase-c-dod.md` → "Still open". Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**

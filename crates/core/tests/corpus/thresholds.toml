@@ -5,3 +5,28 @@
 [default]
 precision = 0.9
 recall = 1.0
+
+[rule."destructive.sql-drop"]
+precision = 0.5
+recall = 1.0
+why = "Matches DROP and TRUNCATE anywhere in a command line or tool input (MCP database tools have no command to anchor on), so searching for the phrase fires too. Listed under known false positives in docs/detection.md."
+
+[rule."rce.pipe-to-shell"]
+precision = 0.9
+recall = 0.6
+why = "Misses a download to a file followed by running it (two commands); see known misses."
+
+[rule."secret-read.env-file"]
+precision = 0.9
+recall = 0.6
+why = "Misses .env reads inside interpreter code (python -c …); see known misses."
+
+[rule."supply-chain.typosquat"]
+precision = 0.9
+recall = 0.6
+why = "Only one-edit look-alikes count, by design; see known misses."
+
+[rule."pii.outbound"]
+precision = 0.9
+recall = 0.7
+why = "Phone numbers in national formats aren't recognized; see known misses."

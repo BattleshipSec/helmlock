@@ -1,0 +1,3 @@
+{"id":"b0","type":"finding","time":1790000000000,"severity":"high","agent":"claude-code","session_id":"sess-p","rules":[{"id":"pii.outbound"}],"product_version":"0.2.0"}
+{"id":"b1","type":"finding","time":1790000060000,"severity":"high","agent":"claude-code","session_id":"sess-p","rules":[{"id":"pii.outbound"}],"product_version":"0.2.0"}
+{"id":"b2","type":"finding","time":1790000120000,"severity":"high","agent":"claude-code","session_id":"sess-p","rules":[{"id":"pii.outbound"}],"product_version":"0.2.0"}
