@@ -19,7 +19,7 @@ pub const LEGACY_NAMES: &[&str] = &["glassbox", "blackbox"];
 /// The website, its docs and the repository.
 pub const WEBSITE: &str = "https://helmlock.dev";
 pub const DOCS_URL: &str = "https://helmlock.dev/docs";
-pub const REPOSITORY: &str = "https://github.com/helmlock/helmlock";
+pub const REPOSITORY: &str = "https://github.com/BattleshipSec/helmlock";
 
 /// Reverse-DNS qualifier and organization used for the platform data dir
 /// (see `directories::ProjectDirs::from`).

@@ -62,7 +62,7 @@ Confirmed working in the same test:
 
 - **`helmlock hook-fields --agent codex|cursor|gemini-cli`** output, to confirm the payload formats. It shows field names only, never values. The parsers to adjust are `codex_action`, `cursor_action` and `gemini_action` in `crates/hooks/src/agents.rs`; context folding for those agents reads `tool_response`, `tool_output`, `output` and `result`.
 - **One manual run per real SIEM,** in C7b.
-- **The repository moves to `github.com/helmlock/helmlock`** once the maintainer transfers it (`docs/MAINTAINER_TODO.md`). The code and docs already use the new URL. Leave this clone's `origin` alone until the maintainer says the transfer is done.
+- **The repository lives at `github.com/BattleshipSec/helmlock`** (the `helmlock` name on GitHub belongs to another account, DECISIONS #182). The code and docs use that URL, GitHub redirects the old ones, and this clone's `origin` points there.
 
 ## Working rules (from `CLAUDE.md` and the maintainer)
 

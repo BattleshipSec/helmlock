@@ -5,12 +5,12 @@ The product is **helmlock**: the command, UI, docs, data directory (`helmlock`) 
 | What | Name |
 |---|---|
 | Website, docs | https://helmlock.dev, https://helmlock.dev/docs |
-| Repository | https://github.com/helmlock/helmlock |
+| Repository | https://github.com/BattleshipSec/helmlock (the `helmlock` name on GitHub belongs to another account; DECISIONS #182) |
 | Contacts | security@helmlock.dev, support@helmlock.dev |
 | Crate | `helmlock` (binary `helmlock`), plus the workspace crates `helmlock-core`, `helmlock-ingest`, `helmlock-store`, `helmlock-hooks`, `helmlock-server`, `helmlock-verify` |
 | npm | `helmlock` (the main package). `create-helmlock` is reserved for the onboarding package (built later). Per-platform packages go under the `@helmlock` scope. |
-| Homebrew | tap `helmlock/homebrew-tap`, formula `helmlock` (`brew install helmlock/tap/helmlock`) |
-| Container image | `ghcr.io/helmlock/helmlock` |
+| Homebrew | tap `BattleshipSec/homebrew-tap`, formula `helmlock` (`brew install battleshipsec/tap/helmlock`) |
+| Container image | `ghcr.io/battleshipsec/helmlock` |
 
 **History:** the working name was `blackbox`. It became **glassbox** on 2026-12-03 (package `glassbox-agent`, DECISIONS #81–82), then **helmlock** on 2026-12-12 (DECISIONS #173). Nothing was ever published under the earlier names. Publishing is done by the maintainers; see [`MAINTAINER_TODO.md`](MAINTAINER_TODO.md).
 

@@ -20,8 +20,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
 
 - [ ] **Email addresses** (free, no mailboxes needed). `SECURITY.md` and the issue templates mention **security@helmlock.dev** and **support@helmlock.dev**. Until they exist, mail to them bounces (the domain has no MX records yet). Security reports still have GitHub's private reporting, which `SECURITY.md` lists first. The cheapest setup is **email forwarding** to an inbox you already have. Vercel, which registered the domain and hosts its DNS, doesn't forward mail, so use a free forwarding service and add the MX and SPF records it gives you in Vercel's DNS settings for the domain. Send a test mail to each address. **If you'd rather not set them up before the release, ask the agent to take them out** (SECURITY.md, `.github/ISSUE_TEMPLATE/config.yml`, `docs/RENAMING.md`).
 - [x] **helmlock.dev** (2026-12-12): registered through Vercel with auto-renew on, and the site is live. `helmlock.dev` serves the landing page, `www.helmlock.dev` redirects to it, and `helmlock.dev/docs` and `helmlock.dev/docs/<page>` redirect to this repository's README and `docs/<page>.md` on GitHub, which is what README, `Cargo.toml`, the issue templates and the Docker image labels link to. The site's source and those redirects live in a separate private repository: **when this repository moves, update the redirect destinations there** (the links here can stay).
-- [ ] **The `helmlock` name on GitHub belongs to an existing account** (created in 2018, no public repositories), so the `helmlock` organization below can't be created under that name. Until it's resolved, links to `github.com/helmlock/helmlock` don't resolve (`git grep github.com/helmlock/helmlock` lists them: README's clone URL, `Cargo.toml`, `NOTICE`, the Dockerfile's source label, the issue templates' advisory link, the `REPOSITORY` constant in `crates/core/src/product.rs` and the schema ids), and the planned Homebrew tap (`helmlock/tap`) and image (`ghcr.io/helmlock/helmlock`) need that name too. The repository currently lives at `github.com/BattleshipSec/helmlock`, and the website links there. **Decide** the permanent home (keep `BattleshipSec`, pick another organization name, or ask GitHub about the dormant name), then ask the agent to update the links.
-- [ ] **GitHub organization `helmlock`** (free): create it. Then transfer the repository (section 3) and create `helmlock/homebrew-tap` (section 4) under it. The container image will be `ghcr.io/helmlock/helmlock`, published from that organization.
+- [x] **GitHub home** (2026-12-13): the `helmlock` name on GitHub belongs to an existing account, so the repository stays at **`github.com/BattleshipSec/helmlock`**. Every link points there, the Homebrew tap is `BattleshipSec/homebrew-tap` (section 4), and the container image will be `ghcr.io/battleshipsec/helmlock`, published from that organization (DECISIONS #182).
 - [ ] **npm organization `helmlock`** (free for public packages). It reserves the `@helmlock` scope for the per-platform packages. Also check that `create-helmlock` is free; it is reserved for the onboarding package, built later.
 
 ## 2. Decisions only you can make
@@ -53,7 +52,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
 
 ## 3. GitHub repository settings (You)
 
-- [ ] **Move the repository to `github.com/helmlock/helmlock` (You):** create the `helmlock` organization on GitHub and transfer the repository to it as `helmlock` (Settings → Transfer). GitHub redirects the old URLs. Then, in this clone and any other (for example in WSL outside the container), run `git remote set-url origin https://github.com/helmlock/helmlock.git`. Until then the code already points at the new URL, and this clone still pushes to the old one.
+- [x] **The repository lives at `github.com/BattleshipSec/helmlock`.** GitHub redirects the old URLs. In any other clone (for example in WSL outside the container), run `git remote set-url origin https://github.com/BattleshipSec/helmlock.git`.
 - [x] **The repository is public.** Keep running `scripts/check-public-safety.sh --history` before pushes (the pre-push hook does).
 - [ ] *Settings → Code security*:
   - [ ] Private vulnerability reporting: **Enable**. Required: `SECURITY.md` and the issue form send reporters there.
@@ -75,7 +74,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
   1. Log in at crates.io with GitHub, then *Account settings* → **verify your email** (publishing requires it).
   2. `cargo install helmlock` needs **all six crates** on crates.io (the CLI depends on `helmlock-core`, `-ingest`, `-store`, `-server` and `-hooks`). Either publish all six (section 5), or skip crates.io for the first release and rely on binaries, npm and Homebrew. **Decide which.**
   3. If publishing: *Account → API tokens* → a token with scopes `publish-new` and `publish-update`, limited to those six crate names. Store it as the GitHub secret `CARGO_REGISTRY_TOKEN`, or use crates.io trusted publishing.
-- [ ] **Homebrew** (optional): create an empty public repo `helmlock/homebrew-tap`. The release workflow will put the formula there, and users run `brew install helmlock/tap/helmlock`. Create a fine-grained token with **Contents: Read and write on that repo only** and store it as the secret `HOMEBREW_TAP_TOKEN`.
+- [ ] **Homebrew** (optional): create an empty public repo `BattleshipSec/homebrew-tap`. The release workflow will put the formula there, and users run `brew install battleshipsec/tap/helmlock`. Create a fine-grained token with **Contents: Read and write on that repo only** and store it as the secret `HOMEBREW_TAP_TOKEN`.
 
 ## 5. The first release (v0.2.0)
 
@@ -89,7 +88,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
 
    The agent **doesn't** push the tag.
 2. **You:** add repository secrets under *Settings → Secrets and variables → Actions*: `NPM_TOKEN`, plus `CARGO_REGISTRY_TOKEN` and `HOMEBREW_TAP_TOKEN` if you use them.
-3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it. Create the empty public repo `helmlock/homebrew-tap` first, or remove `homebrew` from `publish-jobs` in `dist-workspace.toml`; otherwise the Homebrew job fails.
+3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it. Create the empty public repo `BattleshipSec/homebrew-tap` first, or remove `homebrew` from `publish-jobs` in `dist-workspace.toml`; otherwise the Homebrew job fails.
 4. **You:** release. In a terminal on your machine (WSL), in your clone, on an up-to-date `main` with green CI:
    ```bash
    git tag v0.2.0
@@ -108,7 +107,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
    Note: `cargo publish` uploads what's in the crate directories. `helmlock-server` embeds the web UI at build time, so the agent will make sure the published crate includes the built UI (M9).
 6. **You:** verify on a clean machine or in a VM:
    - `npx helmlock`;
-   - `brew install helmlock/tap/helmlock`;
+   - `brew install battleshipsec/tap/helmlock`;
    - the Windows and macOS installers from the GitHub Release;
    - (if published) `cargo install helmlock`.
 

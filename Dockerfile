@@ -21,9 +21,9 @@ RUN cargo build --release --locked -p helmlock \
     && cp target/release/helmlock /helmlock
 
 FROM gcr.io/distroless/cc-debian13:nonroot
-# Published (by the maintainers) as ghcr.io/helmlock/helmlock.
+# Published (by the maintainers) as ghcr.io/battleshipsec/helmlock.
 LABEL org.opencontainers.image.title="helmlock" \
-      org.opencontainers.image.source="https://github.com/helmlock/helmlock" \
+      org.opencontainers.image.source="https://github.com/BattleshipSec/helmlock" \
       org.opencontainers.image.url="https://helmlock.dev" \
       org.opencontainers.image.documentation="https://helmlock.dev/docs" \
       org.opencontainers.image.licenses="Apache-2.0"

@@ -16,7 +16,7 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 - MITRE ATLAS (v2026.11) joins SOC 2 and the OWASP Agentic Top 10 as a verified control framework.
 
 ### Renamed to helmlock
-- The product, command, packages and data directory are now **helmlock** (helmlock.dev; repository github.com/helmlock/helmlock). Environment variables are `HELMLOCK_*`.
+- The product, command, packages and data directory are now **helmlock** (helmlock.dev; repository github.com/BattleshipSec/helmlock). Environment variables are `HELMLOCK_*`.
 - Nothing breaks for an existing install: the previous environment variable names still work (with a one-line deprecation warning), an existing data directory is detected and you're told how to move it, older database files are used as is, `install`, `setup` and `doctor` replace older hook entries, self-protection still covers older data directories, and evidence bundles exported before the rename still verify. The details are in `docs/RENAMING.md`.
 
 ### Enforcement (Phase C, feature-complete; see docs/enforcement.md and docs/phase-c-dod.md)

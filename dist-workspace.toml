@@ -20,7 +20,7 @@ install-updater = false
 # `create-helmlock` for the onboarding package (both later; MAINTAINER_TODO).
 npm-package = "helmlock"
 # Homebrew tap the release workflow updates (needs HOMEBREW_TAP_TOKEN)
-tap = "helmlock/homebrew-tap"
+tap = "BattleshipSec/homebrew-tap"
 # Publish jobs run only on a version tag pushed by a maintainer
 publish-jobs = ["homebrew", "npm"]
 # The web UI is embedded into the binary, so build it before each build job

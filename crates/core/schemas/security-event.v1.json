@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/helmlock/helmlock/schemas/security-event.v1.json",
+  "$id": "https://github.com/BattleshipSec/helmlock/schemas/security-event.v1.json",
   "title": "helmlock security event (v1)",
   "description": "The canonical event helmlock's SIEM sinks encode (docs/siem.md). Already redacted: no tool output, prompts, raw records or secret fingerprints.",
   "type": "object",

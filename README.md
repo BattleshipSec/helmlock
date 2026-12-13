@@ -6,7 +6,7 @@
 
 helmlock records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is feature-complete and not yet released ([docs/team-server.md](docs/team-server.md)), and so are enforcement, approvals and SIEM export (Phase C, [docs/phase-c-dod.md](docs/phase-c-dod.md)). Everything below works from source. Once released, install with `npx helmlock`, `brew install helmlock/tap/helmlock`, or the shell/PowerShell installers on the GitHub release; the command is `helmlock`. The team server image will be `ghcr.io/helmlock/helmlock`.
+> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is feature-complete and not yet released ([docs/team-server.md](docs/team-server.md)), and so are enforcement, approvals and SIEM export (Phase C, [docs/phase-c-dod.md](docs/phase-c-dod.md)). Everything below works from source. Once released, install with `npx helmlock`, `brew install battleshipsec/tap/helmlock`, or the shell/PowerShell installers on the GitHub release; the command is `helmlock`. The team server image will be `ghcr.io/battleshipsec/helmlock`.
 
 <!-- GIF placeholder: the security overview, then a replay of a risky session from `helmlock demo` -->
 
@@ -76,7 +76,7 @@ The container has an outbound firewall; if a download fails, see [docs/dev-envir
 Needs Rust 1.89+, Node.js **24** (not 25+), pnpm (`corepack enable pnpm`), and a C compiler for the bundled SQLite: `xcode-select --install` on macOS, `build-essential` on Linux, Visual Studio Build Tools (C++) on Windows (the Rust installer offers it).
 
 ```bash
-git clone https://github.com/helmlock/helmlock.git
+git clone https://github.com/BattleshipSec/helmlock.git
 cd helmlock
 pnpm -C web install --frozen-lockfile
 pnpm -C web build
