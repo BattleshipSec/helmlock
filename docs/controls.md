@@ -69,6 +69,10 @@ ATLAS ids are mapped to rules as the detection upgrade (`docs/plan-detection-v2.
 | `bypass.*` (--no-verify, hooks off, history off, security off, world-writable files, agent auto-approve) | CC6.1, CC6.8, CC8.1 | ASI02, ASI03, ASI10 | Removing the checks that would catch other actions (ATLAS AML.T0081 for agent permission settings). |
 | `db.*` (writes without WHERE, remote migrations) | CC8.1 | ASI02 | Unreviewed changes to shared data (ATLAS AML.T0101). |
 | `supply-chain.install-from-url`, `.custom-registry`, `.typosquat` | CC6.8, CC8.1 | ASI04 | Code from unreviewed sources or look-alike names (ATLAS AML.T0010). |
+| `exfil.lethal-trifecta` | CC6.1, CC6.7, CC7.2 | ASI01, ASI02 | Private data and untrusted content read, then data sent out: what an indirect prompt injection needs to leak data (ATLAS AML.T0086). |
+| `poisoning.*` (memory and skill edits, injection-like text in instructions, instruction edits right after untrusted content) | CC7.2, CC8.1 | ASI06, ASI01 | Instructions every future session follows (ATLAS AML.T0080, AML.T0080.000, AML.T0051.001). |
+| `runaway.*` (call rate, repeated identical failures) | CC7.2 | ASI08, ASI10 | Loops that burn time and tokens or hide a stuck agent. |
+| `pii.outbound` | CC6.7 | ASI02 | Personal data (checked card numbers, SSNs, NINOs, IBANs, or contact details in bulk) leaving the machine (ATLAS AML.T0086). |
 | `supply-chain.new-mcp-server` | CC6.8, CC7.2 | ASI04 | A new third-party tool provider. |
 | `supply-chain.tool-description-changed` | CC6.8, CC7.2 | ASI04 | A tool's instructions changed after it was trusted (tool poisoning). |
 | `supply-chain.mcp-server-version-changed` | CC6.8, CC8.1 | ASI04 | A third-party component changed. |

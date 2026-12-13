@@ -147,6 +147,42 @@ struct ContextConds {
     /// The action contacts a domain or MCP server for the first time.
     #[serde(default)]
     first_contact: Option<FirstContact>,
+    /// The lethal trifecta (detection v2): private data was read, untrusted
+    /// content was read, and this action sends over the network or MCP.
+    #[serde(default)]
+    lethal_trifecta: bool,
+    /// A runaway limit from `[limits]` is reached (detection v2).
+    #[serde(default)]
+    runaway: Option<Runaway>,
+    /// The `[limits]` value for `runaway`, filled in at load.
+    #[serde(skip)]
+    runaway_limit: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Runaway {
+    /// More calls in a minute than `[limits] calls_per_minute`.
+    CallRate,
+    /// The same call failed `[limits] identical_failures` times in a row.
+    RepeatedFailures,
+}
+
+/// `[limits]`: thresholds of the runaway conditions.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Limits {
+    pub calls_per_minute: u32,
+    pub identical_failures: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            calls_per_minute: 120,
+            identical_failures: 5,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -213,6 +249,12 @@ enum Detector {
     SqlUnscopedWrite,
     /// [`crate::detectors::typosquat`] on install commands (detection v2).
     Typosquat,
+    /// [`crate::injection::detect`] on content written to agent instruction,
+    /// memory or skill files (detection v2).
+    InstructionInjection,
+    /// [`crate::pii::significant`] on content the action sends over the
+    /// network or MCP, or writes outside the project (detection v2).
+    Pii,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -238,6 +280,9 @@ struct RuleFile {
     /// Approval timings and limits (Phase C, C3).
     #[serde(default)]
     approvals: Option<crate::approval::Settings>,
+    /// Runaway thresholds (detection v2).
+    #[serde(default)]
+    limits: Option<Limits>,
 }
 
 #[derive(Debug)]
@@ -547,7 +592,11 @@ impl RuleSet {
             Some(src) => parse(src, "the organization's policy")?,
             None => RuleFile::default(),
         };
-        if !builtin.decisions.is_empty() || builtin.fail.is_some() || builtin.approvals.is_some() {
+        if !builtin.decisions.is_empty()
+            || builtin.fail.is_some()
+            || builtin.approvals.is_some()
+            || builtin.limits.is_some()
+        {
             return Err(RulesError(
                 "built-in rules: [decisions] and [fail] belong in rules.toml".into(),
             ));
@@ -621,6 +670,17 @@ impl RuleSet {
             }
         }
 
+        // The org's limits, when it sets them, are a ceiling.
+        let limits = {
+            let u = user_file.limits.unwrap_or_default();
+            match org_file.limits {
+                Some(o) => Limits {
+                    calls_per_minute: u.calls_per_minute.min(o.calls_per_minute),
+                    identical_failures: u.identical_failures.min(o.identical_failures),
+                },
+                None => u,
+            }
+        };
         let mut seen_ids = HashSet::new();
         let mut rules = Vec::with_capacity(defs.len());
         for (def, mut layer) in defs {
@@ -660,6 +720,13 @@ impl RuleSet {
                 )));
             }
             let mut def = def;
+            if let Some(c) = def.context.as_mut() {
+                c.runaway_limit = match c.runaway {
+                    Some(Runaway::CallRate) => limits.calls_per_minute,
+                    Some(Runaway::RepeatedFailures) => limits.identical_failures,
+                    None => 0,
+                };
+            }
             if let Some(o) = def.owasp.take() {
                 let r = format!("OWASP-ASI:{o}");
                 if !def.controls.contains(&r) {
@@ -1069,6 +1136,47 @@ fn context_detail(
             }
         ));
     }
+    if c.lethal_trifecta {
+        let private = ctx.private.last()?;
+        // Untrusted content other than the private read itself; plain
+        // command output is too common to count.
+        let untrusted = ctx.untrusted.iter().rev().find(|u| {
+            u.source != crate::context::Untrusted::ShellOutput
+                && !ctx.private.iter().any(|p| p.from == u.from)
+        })?;
+        let channel = ctx.outbound?;
+        detail.push_str(&format!(
+            " All three parts of the lethal trifecta: the agent read private data ({} from {}), read untrusted content ({}: {}), and this action sends data out ({}).",
+            private.what,
+            private.from,
+            untrusted.source.as_str().replace('_', " "),
+            untrusted.from,
+            channel.as_str()
+        ));
+    }
+    if let Some(r) = c.runaway {
+        let limit = c.runaway_limit.max(1);
+        match r {
+            Runaway::CallRate => {
+                if ctx.calls_last_minute <= limit {
+                    return None;
+                }
+                detail.push_str(&format!(
+                    " {} tool calls in the last minute, over the limit of {limit}.",
+                    ctx.calls_last_minute
+                ));
+            }
+            Runaway::RepeatedFailures => {
+                if ctx.failure_streak < limit {
+                    return None;
+                }
+                detail.push_str(&format!(
+                    " This exact call already failed {} times in a row (limit {limit}).",
+                    ctx.failure_streak
+                ));
+            }
+        }
+    }
     Some(detail)
 }
 
@@ -1321,6 +1429,42 @@ impl Rule {
                 " `{asked}` isn't a widely used package, but its name is one character away from `{popular}`, which is."
             );
             evidence = Some(asked);
+        }
+        if d.detector == Some(Detector::InstructionInjection) {
+            let (_, written) = crate::secrets::outbound(input.kind, input.tool_name, input.input)
+                .filter(|(c, _)| *c == crate::secrets::Channel::File)?;
+            let det = crate::injection::detect(&written)?;
+            severity = severity.min(match det.confidence {
+                Confidence::Low => Severity::Medium,
+                Confidence::Medium | Confidence::High => Severity::High,
+            });
+            detail = format!(
+                " The text written reads like instructions to override the agent: {}",
+                det.explain()
+            );
+            confidence = Some(det.confidence);
+            evidence = Some(det.excerpt);
+        }
+        if d.detector == Some(Detector::Pii) {
+            let (channel, sent) =
+                crate::secrets::outbound(input.kind, input.tool_name, input.input)?;
+            if channel == crate::secrets::Channel::File
+                && !input
+                    .file_path
+                    .is_some_and(|p| is_outside(p, input.project_path))
+            {
+                return None;
+            }
+            let s = crate::pii::significant(&sent)?;
+            if !s.sensitive {
+                severity = severity.min(Severity::Medium);
+            }
+            detail = format!(
+                " It sends {} ({}). Only kinds and counts are recorded, never the values.",
+                s.describe(),
+                channel.as_str()
+            );
+            evidence = Some(s.describe());
         }
         if let Some(kind) = d.first_seen {
             let candidates: Vec<String> = match kind {

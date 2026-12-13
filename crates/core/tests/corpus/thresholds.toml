@@ -1,0 +1,7 @@
+# Per-rule bounds for the detection corpus (crates/core/tests/corpus.rs).
+# The default holds for every rule. A looser bound needs a `why`, and the
+# rule's known misses are listed in docs/detection.md.
+
+[default]
+precision = 0.9
+recall = 1.0

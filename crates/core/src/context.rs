@@ -128,6 +128,38 @@ pub struct SessionContext {
     /// Outputs too large to scan completely.
     #[serde(default)]
     pub unscanned_bytes: u64,
+    /// Private data the agent read: secrets, credential files, personal
+    /// data in bulk (detection v2, D4; never the values).
+    #[serde(default)]
+    pub private: Vec<PrivateRead>,
+    /// When recent calls were made (ms), for the call-rate limit.
+    #[serde(default)]
+    pub calls: Vec<i64>,
+    /// The last failed call's key, and how many times in a row that same
+    /// call (tool and input) has failed.
+    #[serde(default)]
+    pub fail_streak: Option<(String, u32)>,
+}
+
+/// Private data read earlier in the session (what kind, and where).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivateRead {
+    pub turn: u32,
+    pub what: String,
+    pub from: String,
+}
+
+/// Calls kept for the call-rate limit.
+const MAX_CALLS: usize = 1024;
+
+/// A short key for "the same call": tool and input.
+pub fn call_key(tool_name: Option<&str>, input: Option<&Value>) -> String {
+    let text = format!(
+        "{}\u{0}{}",
+        tool_name.unwrap_or(""),
+        input.map(Value::to_string).unwrap_or_default()
+    );
+    crate::ids::sha256_hex(text.as_bytes())[..16].to_owned()
 }
 
 /// One thing that happened in a session, as the fold sees it.
@@ -143,6 +175,11 @@ pub struct ContextEvent<'a> {
     pub prompt: Option<&'a str>,
     pub file_path: Option<&'a str>,
     pub project: Option<&'a str>,
+    /// When the call was made (ms), set on the event that starts a call
+    /// (not on its result): the call-rate limit counts these.
+    pub call_ts: Option<i64>,
+    /// The call finished with an error (its output is `None`).
+    pub failed: bool,
 }
 
 fn push_capped<T>(v: &mut Vec<T>, item: T) {
@@ -244,6 +281,21 @@ impl SessionContext {
             }
             return;
         }
+        if let Some(ts) = ev.call_ts {
+            if self.calls.len() >= MAX_CALLS {
+                self.calls.remove(0);
+            }
+            self.calls.push(ts);
+        }
+        if ev.failed {
+            let key = call_key(ev.tool_name, ev.input);
+            self.fail_streak = Some(match self.fail_streak.take() {
+                Some((k, n)) if k == key => (k, n.saturating_add(1)),
+                _ => (key, 1),
+            });
+        } else if ev.output.is_some() {
+            self.fail_streak = None;
+        }
         // Contacts count from the call on, whether or not it finished.
         let kind = ev.kind.unwrap_or(EventKind::ToolCall);
         for host in crate::risk::destinations(kind, ev.tool_name, ev.input) {
@@ -262,6 +314,7 @@ impl SessionContext {
         }
         let output = clip(output);
         let (untrusted, from) = origin(ev);
+        self.see_private(ev, output, &from);
         if let Some(source) = untrusted {
             push_capped(
                 &mut self.untrusted,
@@ -284,6 +337,38 @@ impl SessionContext {
             );
         }
         self.see_secrets(output, &from, key);
+    }
+
+    fn see_private(&mut self, ev: &ContextEvent<'_>, output: &str, from: &str) {
+        use crate::classify::DataClass;
+        let by_path = file_of(ev).and_then(|p| {
+            let c = crate::classify::path_classes(p);
+            if c.contains(&DataClass::Secret) {
+                Some("a secret file")
+            } else if c.contains(&DataClass::Credential) {
+                Some("a credential file")
+            } else {
+                None
+            }
+        });
+        let what = by_path
+            .map(str::to_owned)
+            .or_else(|| {
+                crate::redact::find(output)
+                    .first()
+                    .map(|(k, _)| format!("a secret ({k})"))
+            })
+            .or_else(|| crate::pii::significant(output).map(|s| s.describe()));
+        if let Some(what) = what {
+            push_capped(
+                &mut self.private,
+                PrivateRead {
+                    turn: self.turn,
+                    what,
+                    from: from.to_owned(),
+                },
+            );
+        }
     }
 
     fn see_secrets(&mut self, text: &str, source: &str, key: Option<&[u8]>) {
@@ -337,6 +422,16 @@ pub struct ContextView {
     pub destinations: Vec<String>,
     /// Contacts this action makes for the first time, per scope.
     pub first_contacts: Vec<(ContactKind, ContactScope, String)>,
+    /// Private data read earlier in the session.
+    pub private: Vec<PrivateRead>,
+    /// The channel the action sends through, if it leaves the machine
+    /// (network or MCP).
+    pub outbound: Option<crate::secrets::Channel>,
+    /// Calls in the minute up to and including this one (0 when the
+    /// action has no time).
+    pub calls_last_minute: u32,
+    /// How many times in a row this same call has just failed.
+    pub failure_streak: u32,
 }
 
 impl ContextView {
@@ -435,6 +530,23 @@ impl ContextView {
             sent,
             destinations,
             first_contacts,
+            private: ctx.private.clone(),
+            outbound: crate::secrets::outbound(kind, action.tool_name, action.input)
+                .map(|(c, _)| c)
+                .filter(|c| *c != crate::secrets::Channel::File),
+            calls_last_minute: action.call_ts.map_or(0, |now| {
+                let recent = ctx
+                    .calls
+                    .iter()
+                    .filter(|t| **t > now - 60_000 && **t <= now)
+                    .count();
+                u32::try_from(recent + 1).unwrap_or(u32::MAX)
+            }),
+            failure_streak: ctx
+                .fail_streak
+                .as_ref()
+                .filter(|(k, _)| *k == call_key(action.tool_name, action.input))
+                .map_or(0, |(_, n)| *n),
         }
     }
 }

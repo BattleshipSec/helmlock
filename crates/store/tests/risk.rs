@@ -138,7 +138,10 @@ fn risky_actions_are_tagged_with_severity_and_rolled_up() -> R {
     )?;
     assert_eq!(max, 5, "critical");
     let counts: Value = serde_json::from_str(&counts)?;
-    assert_eq!(counts["critical"], 2, "{counts}");
+    // rm -rf /, curl | sh, and the lethal trifecta on the web fetch (an SSH
+    // key and web content were read before it).
+    assert_eq!(counts["critical"], 3, "{counts}");
+    assert!(has(&t, "toolu_r4", "exfil.lethal-trifecta"), "{t:?}");
     assert_eq!(counts["high"], 1, "{counts}");
 
     let explanation: String = store.conn().query_row(

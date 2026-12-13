@@ -53,6 +53,9 @@ first_contact = { what = "domain", scope = "ever" }
 | `secret_destination = "unexpected"` | A secret the action sends has a known service, and a destination isn't it. |
 | `secret_destination = "unverified"` | A secret the action sends has no known service, or the action has no destination host helmlock can see. |
 | `first_contact = { what, scope }` | The action contacts a `domain` or `mcp_server` for the first time in this `session`, or `ever` (on this machine). |
+| `lethal_trifecta = true` | The lethal trifecta: earlier in the session the agent read private data (a secret, a credential file, or personal data in bulk) and, from a different source, untrusted content (a web page, an MCP result, a file outside the project), and this action sends over the network or to an MCP server. Built-in rule: `exfil.lethal-trifecta`. |
+| `runaway = "call_rate"` | More tool calls in the last minute than `[limits] calls_per_minute` (default 120). |
+| `runaway = "repeated_failures"` | This exact call (same tool and input) already failed `[limits] identical_failures` times in a row (default 5). |
 
 The existing `secret_flow = ["network", "mcp", "file"]` condition also works before the action now. It matches when the action sends a secret seen earlier in this session or any earlier one.
 
@@ -76,6 +79,16 @@ Each secret type in `crates/core/rules/secrets.toml` lists the hosts it is expec
 "stripe-key" = ["payments.internal.example"]
 "env-secret" = ["vault.example.com"]
 ```
+
+The limits live in `rules.toml`:
+
+```toml
+[limits]
+calls_per_minute = 120
+identical_failures = 5
+```
+
+An organization's policy can set them too; the lower value wins.
 
 ## How it works
 

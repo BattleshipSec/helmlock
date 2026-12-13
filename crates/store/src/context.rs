@@ -25,6 +25,8 @@ type Row = (
     Option<String>,
     Option<String>,
     Option<String>,
+    i64,
+    bool,
 );
 
 fn parse_input(preview: Option<String>) -> Option<Value> {
@@ -54,7 +56,11 @@ pub(crate) fn view(
             "SELECT c.kind, c.tool_name, c.input_preview, c.text_preview, c.file_path,
                     (SELECT r.output_preview FROM events r
                      WHERE r.session_id = c.session_id AND r.tool_use_id = c.tool_use_id
-                       AND r.kind = 'tool_result' AND r.is_error = 0 LIMIT 1)
+                       AND r.kind = 'tool_result' AND r.is_error = 0 LIMIT 1),
+                   c.ts,
+                   EXISTS (SELECT 1 FROM events r
+                     WHERE r.session_id = c.session_id AND r.tool_use_id = c.tool_use_id
+                       AND r.kind = 'tool_result' AND r.is_error = 1)
              FROM events c
              WHERE c.session_id = ?1 AND c.kind <> 'tool_result' AND c.id <> ?2
                AND (c.ts < ?3 OR (c.ts = ?3 AND c.seq < ?4))
@@ -68,11 +74,13 @@ pub(crate) fn view(
                 r.get(3)?,
                 r.get(4)?,
                 r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
             ))
         })?
         .collect::<Result<_, _>>()?;
     let mut ctx = SessionContext::default();
-    for (kind, tool, input_preview, text, file, output) in rows {
+    for (kind, tool, input_preview, text, file, output, call_ts, failed) in rows {
         let Some(kind) = EventKind::parse(&kind) else {
             continue;
         };
@@ -89,6 +97,8 @@ pub(crate) fn view(
                 prompt: text.as_deref(),
                 file_path: file.as_deref(),
                 project: project.as_deref(),
+                call_ts: kind.is_tool_call().then_some(call_ts),
+                failed: failed && output.is_none(),
             },
             None,
         );
@@ -99,6 +109,7 @@ pub(crate) fn view(
         input: input.input,
         file_path: input.file_path,
         project: input.project_path,
+        call_ts: Some(ts),
         ..ContextEvent::default()
     };
     let contacted_ever = |kind: ContactKind, value: &str| -> bool {

@@ -76,7 +76,16 @@ pub(crate) fn apply(
         has_output: e.output.is_some(),
         project,
         secret_found: secret_found(conn, e.id.as_str())?,
-        pii_found: false,
+        // Personal data worth flagging (a checked number, or contact
+        // details in bulk) in what the agent read or sent.
+        pii_found: e
+            .output
+            .as_ref()
+            .map(|o| o.preview.as_str())
+            .or(e.text.as_deref())
+            .is_some_and(|t| helmlock_core::pii::significant(t).is_some())
+            || helmlock_core::secrets::outbound(e.kind, e.tool_name.as_deref(), e.input.as_ref())
+                .is_some_and(|(_, t)| helmlock_core::pii::significant(&t).is_some()),
     });
     save(conn, e.id.as_str(), &c)?;
     Ok(c)

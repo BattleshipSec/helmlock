@@ -154,6 +154,10 @@ pub fn fold_line(ctx: &mut SessionContext, line: &[u8], agent: AgentKind, key: O
             prompt: event.text.as_deref(),
             file_path: event.file.as_ref().map(|f| f.path.as_str()),
             project: project.as_deref(),
+            call_ts: (phase == Phase::Pre)
+                .then(|| rec.get("received_at").and_then(Value::as_i64))
+                .flatten(),
+            failed,
         },
         key,
     );
@@ -380,6 +384,8 @@ pub fn provenance(
         prompt: None,
         file_path: e.file.as_ref().map(|f| f.path.as_str()),
         project: action.project.as_deref(),
+        call_ts: Some(now),
+        failed: false,
     };
     let mut view = ContextView::build(
         &loaded.ctx,

@@ -1180,3 +1180,24 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
        - The list (`popular-packages.toml`, about 450 names) is hand-picked for now. A generated top-thousands list needs network access the container lacks, so it's on the maintainer's list.
      - **Rules that only make sense on content** (VS Code `folderOpen` tasks, auto-approve settings) combine a path or kind with a `text` pattern on the tool input.
      - The README's examples and `docs/controls.md` list the categories; `rule_cases.rs` fails if any rule in them lacks a positive or a negative case. D6 extends that requirement to every rule.
+
+## Detection v2, D4: session-aware rules and personal data (2026-12-13)
+
+179. **The lethal trifecta, poisoning, runaway limits and a PII detector, all at `observe`.**
+     - **`lethal_trifecta = true`** (a new `[rule.context]` condition, rule `exfil.lethal-trifecta`): the session read private data, read untrusted content, and this action sends over the network or MCP.
+       - Private data: a secret found in an output, a secret or credential file (the D2 path classes), or personal data in bulk. The session context keeps what and where, never values.
+       - The untrusted read must come from a different source than the private one, and plain command output doesn't count. Without that, reading `~/.aws/credentials` (a file outside the project) counted as both halves and every later `aws` call fired. The corpus caught it.
+       - Writes to local files aren't a channel for this rule; `pii.outbound` and the secret-flow rules cover files.
+     - **Poisoning:**
+       - `poisoning.agent-memory-edit`: skills, slash commands, subagents, rules folders, memory files;
+       - `poisoning.instructions-injection`: a new `instruction_injection` detector runs the prompt-injection heuristics on the text *written* to instruction files. The read-side exemption for instruction files stays: reading them is normal, writing injection-like text into them isn't;
+       - `poisoning.after-untrusted`: an instruction file changed in the same turn as untrusted content.
+     - **Runaway:** `runaway = "call_rate" | "repeated_failures"`, with thresholds in a new `[limits]` table (120 calls a minute, 5 identical failures; an org's limits are a ceiling, the lower value wins).
+       - The session context records call times (capped at 1,024) and the current streak of identical failing calls (keyed by a hash of tool and input).
+       - The hook records times from the spool's `received_at`; the importer from event times.
+     - **PII** (`crates/core/src/pii.rs`, rule `pii.outbound`, detector `pii`):
+       - kinds: email, phone (NANP and international), payment cards (Luhn plus issuer ranges and lengths), US SSN (invalid ranges and published samples excluded), UK NINO (invalid prefixes excluded), IBAN (mod-97);
+       - placeholder and machine addresses (`example.*`, `.test`, `noreply`) are ignored;
+       - it fires on content sent over the network or MCP, or written outside the project, and only for a checked sensitive number (high) or three or more distinct values (medium). Values are never stored or shown, only kinds and counts;
+       - the importer sets the `pii` class on events with the same significance test. The one-time D2 backfill of older stores doesn't scan for PII.
+     - **The corpus harness came forward from D6:** `crates/core/tests/corpus.rs` runs synthetic multi-step sessions through the rules with the session's context, scores precision and recall per rule, and absorbs `rule_cases.toml` (whose own test is gone). D6 fills it out for every rule.
