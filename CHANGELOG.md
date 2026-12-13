@@ -104,7 +104,7 @@ The first public release. 0.1.0 was never published, so 0.2.0 includes everythin
 - **Export:** a self-contained, offline HTML report (strict CSP, no network), Markdown and JSON.
 - **Commands:** `helmlock` / `up`, `import`, `search`, `export`, `verify`, `setup claude-code`, `doctor`, `hook`, `demo` (synthetic sessions in a throwaway folder) and `purge` (deletes only helmlock's own files, after confirmation).
 - Security policy, contribution and maintainer guides, and public-repo safety checks in CI.
-- Release packaging (cargo-dist): binaries for macOS, Linux and Windows, shell and PowerShell installers, the npm package `helmlock` and a Homebrew formula. Fuzz targets for the parsers that read hostile input.
+- Release packaging (cargo-dist): binaries for macOS, Linux and Windows, shell and PowerShell installers, and the npm package `helmlock`. Fuzz targets for the parsers that read hostile input.
 - `docs/architecture.md`: how the pieces fit together.
 
 ### Changed

@@ -6,7 +6,7 @@
 
 helmlock records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is feature-complete and not yet released ([docs/team-server.md](docs/team-server.md)), and so are enforcement, approvals and SIEM export (Phase C, [docs/phase-c-dod.md](docs/phase-c-dod.md)). Everything below works from source. Once released, install with `npx helmlock`, `brew install battleshipsec/tap/helmlock`, or the shell/PowerShell installers on the GitHub release; the command is `helmlock`. The team server image will be `ghcr.io/battleshipsec/helmlock`.
+> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is feature-complete and not yet released ([docs/team-server.md](docs/team-server.md)), and so are enforcement, approvals and SIEM export (Phase C, [docs/phase-c-dod.md](docs/phase-c-dod.md)). Everything below works from source. Once released, install with `npx helmlock` or the shell/PowerShell installers on the GitHub release; the command is `helmlock`. The team server image will be `ghcr.io/battleshipsec/helmlock`.
 
 <!-- GIF placeholder: the security overview, then a replay of a risky session from `helmlock demo` -->
 
@@ -163,7 +163,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] OpenAI Codex CLI, Gemini CLI and Cursor; an OpenTelemetry receiver for SDK-based agents.
 - [x] Event model v2: OpenTelemetry trace and span ids, AgentTrace surfaces, a published JSON Schema.
 - [x] About 18× faster first import.
-- [ ] First public release: binaries for macOS, Linux and Windows, `npx helmlock`, Homebrew (the maintainers publish it).
+- [ ] First public release: binaries for macOS, Linux and Windows, and `npx helmlock` (the maintainers publish it). Homebrew is off for now.
 - [ ] `setup` for the Codex, Gemini CLI and Cursor hooks; gRPC and compressed OTLP.
 - [ ] Redact session titles, project paths and branch names too.
 - [ ] Signed and notarized binaries for macOS and Windows; a demo GIF.

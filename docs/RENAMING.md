@@ -9,7 +9,7 @@ The product is **helmlock**: the command, UI, docs, data directory (`helmlock`) 
 | Contacts | security@helmlock.dev, support@helmlock.dev |
 | Crate | `helmlock` (binary `helmlock`), plus the workspace crates `helmlock-core`, `helmlock-ingest`, `helmlock-store`, `helmlock-hooks`, `helmlock-server`, `helmlock-verify` |
 | npm | `helmlock` (the main package). `create-helmlock` is reserved for the onboarding package (built later). Per-platform packages go under the `@helmlock` scope. |
-| Homebrew | tap `BattleshipSec/homebrew-tap`, formula `helmlock` (`brew install battleshipsec/tap/helmlock`) |
+| Homebrew | none for now (DECISIONS #183) |
 | Container image | `ghcr.io/battleshipsec/helmlock` |
 
 **History:** the working name was `blackbox`. It became **glassbox** on 2026-12-03 (package `glassbox-agent`, DECISIONS #81–82), then **helmlock** on 2026-12-12 (DECISIONS #173). Nothing was ever published under the earlier names. Publishing is done by the maintainers; see [`MAINTAINER_TODO.md`](MAINTAINER_TODO.md).
@@ -50,7 +50,7 @@ If the name changes again:
    - cookie, export and element names;
    - web titles and keys;
    - dev container variables;
-   - packaging (`Cargo.toml` metadata, `dist-workspace.toml`, the Dockerfile labels, `release.yml`'s tap);
+   - packaging (`Cargo.toml` metadata, `dist-workspace.toml`, the Dockerfile labels, `release.yml`);
    - docs, CI and content (`content/`: Sigma rules and the Sentinel template).
 3. **Don't touch the storage identifiers** in the table above. They keep their old strings.
 4. **Keep compatibility** for the previous name as above: environment variables, hooks, hook files, data directory, database file, self-protection, evidence format.

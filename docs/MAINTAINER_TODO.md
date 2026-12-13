@@ -20,7 +20,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
 
 - [ ] **Email addresses** (free, no mailboxes needed). `SECURITY.md` and the issue templates mention **security@helmlock.dev** and **support@helmlock.dev**. Until they exist, mail to them bounces (the domain has no MX records yet). Security reports still have GitHub's private reporting, which `SECURITY.md` lists first. The cheapest setup is **email forwarding** to an inbox you already have. Vercel, which registered the domain and hosts its DNS, doesn't forward mail, so use a free forwarding service and add the MX and SPF records it gives you in Vercel's DNS settings for the domain. Send a test mail to each address. **If you'd rather not set them up before the release, ask the agent to take them out** (SECURITY.md, `.github/ISSUE_TEMPLATE/config.yml`, `docs/RENAMING.md`).
 - [x] **helmlock.dev** (2026-12-12): registered through Vercel with auto-renew on, and the site is live. `helmlock.dev` serves the landing page, `www.helmlock.dev` redirects to it, and `helmlock.dev/docs` and `helmlock.dev/docs/<page>` redirect to this repository's README and `docs/<page>.md` on GitHub, which is what README, `Cargo.toml`, the issue templates and the Docker image labels link to. The site's source and those redirects live in a separate private repository: **when this repository moves, update the redirect destinations there** (the links here can stay).
-- [x] **GitHub home** (2026-12-13): the `helmlock` name on GitHub belongs to an existing account, so the repository stays at **`github.com/BattleshipSec/helmlock`**. Every link points there, the Homebrew tap is `BattleshipSec/homebrew-tap` (section 4), and the container image will be `ghcr.io/battleshipsec/helmlock`, published from that organization (DECISIONS #182).
+- [x] **GitHub home** (2026-12-13): the `helmlock` name on GitHub belongs to an existing account, so the repository stays at **`github.com/BattleshipSec/helmlock`**. Every link points there, and the container image will be `ghcr.io/battleshipsec/helmlock`, published from that organization (DECISIONS #182).
 - [ ] **npm organization `helmlock`** (free for public packages). It reserves the `@helmlock` scope for the per-platform packages. Also check that `create-helmlock` is free; it is reserved for the onboarding package, built later.
 
 ## 2. Decisions only you can make
@@ -48,7 +48,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
 - [x] **Copyright holder:** "The helmlock authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
 - [x] **Security reports:** `SECURITY.md` points reporters to GitHub's private vulnerability reporting. **You still have to switch that on** (section 3).
 - [x] **OWASP and SOC 2 ids** on the risk rules: verified against the official sources on 2026-12-03 (`docs/controls.md`).
-- [ ] **macOS and Windows code signing:** sign, or ship unsigned for the first release? Unsigned binaries work, but macOS Gatekeeper and Windows SmartScreen show warnings. Signing needs an Apple Developer account (about $99/year) and a Windows code-signing certificate. Unsigned is fine for an early release; the npm and Homebrew installs mostly avoid the prompts.
+- [ ] **macOS and Windows code signing:** sign, or ship unsigned for the first release? Unsigned binaries work, but macOS Gatekeeper and Windows SmartScreen show warnings. Signing needs an Apple Developer account (about $99/year) and a Windows code-signing certificate. Unsigned is fine for an early release; the npm install mostly avoids the prompts.
 
 ## 3. GitHub repository settings (You)
 
@@ -72,9 +72,9 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
   3. For the first release, create a *granular access token* (Read and write, limited to the `helmlock` package, short expiry) and store it as the GitHub secret `NPM_TOKEN` (section 5). Later, switch to **trusted publishing** from GitHub Actions, which needs no long-lived token.
 - [ ] **crates.io**
   1. Log in at crates.io with GitHub, then *Account settings* → **verify your email** (publishing requires it).
-  2. `cargo install helmlock` needs **all six crates** on crates.io (the CLI depends on `helmlock-core`, `-ingest`, `-store`, `-server` and `-hooks`). Either publish all six (section 5), or skip crates.io for the first release and rely on binaries, npm and Homebrew. **Decide which.**
+  2. `cargo install helmlock` needs **all six crates** on crates.io (the CLI depends on `helmlock-core`, `-ingest`, `-store`, `-server` and `-hooks`). Either publish all six (section 5), or skip crates.io for the first release and rely on binaries and npm. **Decide which.**
   3. If publishing: *Account → API tokens* → a token with scopes `publish-new` and `publish-update`, limited to those six crate names. Store it as the GitHub secret `CARGO_REGISTRY_TOKEN`, or use crates.io trusted publishing.
-- [ ] **Homebrew** (optional): create an empty public repo `BattleshipSec/homebrew-tap`. The release workflow will put the formula there, and users run `brew install battleshipsec/tap/helmlock`. Create a fine-grained token with **Contents: Read and write on that repo only** and store it as the secret `HOMEBREW_TAP_TOKEN`.
+- [x] **Homebrew: off for now** (2026-12-13, DECISIONS #183). The first release ships the binaries, the shell and PowerShell installers, and npm. Adding it later needs a public tap repository and a `HOMEBREW_TAP_TOKEN` secret; ask the agent.
 
 ## 5. The first release (v0.2.0)
 
@@ -82,19 +82,19 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
 
 1. **Agent (milestone M9):**
    - Already done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, issue and PR templates, and the `public-safety` CI check.
-   - done: cargo-dist configuration (release binaries for macOS, Linux and Windows, the npm installer `helmlock`, the Homebrew formula `helmlock`), fuzz targets, the performance check;
+   - done: cargo-dist configuration (release binaries for macOS, Linux and Windows, the npm installer `helmlock`), fuzz targets, the performance check;
    - done: `helmlock demo`, `purge`, `docs/architecture.md`;
    - done: V1 Phase A (security overview, causal chains, injection detection, secret tracking, inventory, Codex/Gemini/Cursor, OTLP receiver); the version is `0.2.0` and `CHANGELOG.md` has the release-notes draft;
 
    The agent **doesn't** push the tag.
-2. **You:** add repository secrets under *Settings → Secrets and variables → Actions*: `NPM_TOKEN`, plus `CARGO_REGISTRY_TOKEN` and `HOMEBREW_TAP_TOKEN` if you use them.
-3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it. Create the empty public repo `BattleshipSec/homebrew-tap` first, or remove `homebrew` from `publish-jobs` in `dist-workspace.toml`; otherwise the Homebrew job fails.
+2. **You:** add repository secrets under *Settings → Secrets and variables → Actions*: `NPM_TOKEN`, plus `CARGO_REGISTRY_TOKEN` if you publish to crates.io.
+3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it.
 4. **You:** release. In a terminal on your machine (WSL), in your clone, on an up-to-date `main` with green CI:
    ```bash
    git tag v0.2.0
    git push origin v0.2.0
    ```
-   The release workflow builds the binaries, creates the GitHub Release, publishes the npm installer and updates the Homebrew tap. Watch it under *Actions*.
+   The release workflow builds the binaries, creates the GitHub Release and publishes the npm installer. Watch it under *Actions*.
 5. **You** (only if publishing to crates.io, and only if the workflow doesn't do it): from your clone, `cargo login` (paste the token, then revoke it afterwards), then publish in dependency order:
    ```bash
    cargo publish -p helmlock-core
@@ -107,7 +107,6 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
    Note: `cargo publish` uploads what's in the crate directories. `helmlock-server` embeds the web UI at build time, so the agent will make sure the published crate includes the built UI (M9).
 6. **You:** verify on a clean machine or in a VM:
    - `npx helmlock`;
-   - `brew install battleshipsec/tap/helmlock`;
    - the Windows and macOS installers from the GitHub Release;
    - (if published) `cargo install helmlock`.
 

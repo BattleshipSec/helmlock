@@ -1241,3 +1241,10 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - The Homebrew tap is `BattleshipSec/homebrew-tap` (users type `brew install battleshipsec/tap/helmlock`; Homebrew lowercases tap names), and the container image is `ghcr.io/battleshipsec/helmlock` (GHCR names are lowercase).
      - The `@helmlock` npm scope is an npm organization, independent of GitHub, so it doesn't change.
      - Docs links go through `helmlock.dev/docs`, which redirects to the repository, so a future move changes the website's redirects, not the links here.
+
+## Homebrew off for now (2026-12-13)
+
+183. **The first release has no Homebrew formula** (the maintainer's choice). The project keeps two repositories, the app and the website, and a tap would be a third.
+     - `dist-workspace.toml` drops `homebrew` from `installers` and `publish-jobs`, and the `tap`. The `publish-homebrew-formula` job is gone from `release.yml`; `allow-dirty = ["ci"]` lets the hand-edited workflow differ from what dist generates.
+     - Users install with `npx helmlock`, the shell and PowerShell installers, or the binaries on the GitHub release.
+     - This supersedes the tap in #182. To bring Homebrew back: a public tap repository, a `HOMEBREW_TAP_TOKEN` secret, and `homebrew` in both lists with a `tap` (then regenerate `release.yml` with dist, in the container).
