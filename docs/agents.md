@@ -1,6 +1,6 @@
 # Supported agents
 
-helmlock reads each agent's own local history. Nothing has to be installed into the agent, and **nothing is ever written to an agent's files**. `helmlock` (`up`) and `helmlock import` read every agent found on the machine. `import --path` reads one Claude Code location.
+helmlock reads each agent's own local history. Nothing has to be installed into the agent for recording, and **recording never writes to an agent's files**; only `helmlock install` and `helmlock setup` add helmlock's hook entries, with a backup. `helmlock` (`up`) and `helmlock import` read every agent found on the machine. `import --path` reads one Claude Code location.
 
 | Agent | Where helmlock reads | Live updates | What's recorded |
 |---|---|---|---|
@@ -9,8 +9,16 @@ helmlock reads each agent's own local history. Nothing has to be installed into 
 | **Gemini CLI** | `$GEMINI_CLI_HOME/.gemini/tmp/*/chats/` (default `~/.gemini`), `session-*.jsonl` and legacy `session-*.json` | file watching | prompts, replies, thoughts, tool calls **with results** and status, token usage, subagent sessions |
 | **Cursor (CLI)** | `${CURSOR_CONFIG_DIR:-~/.cursor}/projects/*/agent-transcripts/**` | file watching | prompts, replies, tool calls, subagents. **Tool results aren't in these transcripts.** |
 | **Cursor (IDE)** | `<config>/Cursor/User/globalStorage/state.vscdb` (`HELMLOCK_CURSOR_USER_DIR` overrides the `User` folder) | re-read when the database changes | chats (titles, prompts, replies, thinking, tool calls with results) |
+| **GitHub Copilot CLI** | its hook payloads, after `helmlock install --agent copilot-cli` (no transcript import) | each hook call | prompts and tool calls with their results, as the hooks report them |
 
 Every source goes through the same pipeline: redaction, risk rules, controls, secret tracking, causal chains, search and the tamper-evident ledger.
+
+## Enforcement
+
+- **Claude Code: Supported** (tested on the real agent).
+- **Codex CLI, Cursor, Gemini CLI and Copilot CLI: Beta:** hook format implemented, not yet confirmed on the real agent (see [MAINTAINER_TODO.md](MAINTAINER_TODO.md)).
+
+Details: [enforcement.md](enforcement.md) and [enforcement-coverage.md](enforcement-coverage.md).
 
 ## Format notes and limits
 

@@ -4,108 +4,81 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-### Detection v2 (see docs/plan-detection-v2.md)
-- New rule categories (all `observe` by default, each with positive and negative test cases): persistence (cron, launchd, systemd, Windows scheduled tasks and Run keys, login items, git hooks, editor startup tasks, SSH authorized_keys), privilege escalation (sudo, setuid and capabilities, sudoers, container escapes, system directories, library preloading), credential access (browser password and cookie stores, cloud CLIs printing tokens, cloud metadata endpoints in every common encoding), reconnaissance (environment dumps, network scans, system secrets, disk-wide secret searches), security bypass (`--no-verify`, hooks or shell history switched off, firewall or antivirus off, world-writable files, agents set to approve themselves), database changes (DELETE or UPDATE without WHERE, migrations against remote hosts) and supply chain (installs from URLs or other registries, look-alike package names).
-- Session-aware rules: `exfil.lethal-trifecta` (private data and, from elsewhere, untrusted content read, then data sent out), `poisoning.*` (agent memory, skill and command files changed; injection-like text written to instructions; instructions changed right after untrusted content), `runaway.*` (more than `[limits] calls_per_minute` calls a minute, the same call failing `identical_failures` times in a row) and `pii.outbound` (checked card numbers, US SSNs, UK NINOs, IBANs, or three or more email addresses or phone numbers sent out). Events with personal data get the `pii` class. New rule conditions: `lethal_trifecta = true` and `runaway = "call_rate" | "repeated_failures"`, with a `[limits]` table in `rules.toml`.
-- `helmlock skills`: scans skills, slash commands, subagents, plugins, Cursor rules and MCP configurations for risky embedded commands (through the built-in rules), downloads, obfuscation (long base64 or hex blobs, Unicode tag characters, zero-width and bidirectional characters) and strong injection signals, and reports files that are new or changed since the last scan.
-- A detection corpus of synthetic sessions covering every built-in rule (attacks and ordinary-development look-alikes), with per-rule precision and recall bounds enforced in CI and the scores, known misses and known false positives published in [docs/detection.md](docs/detection.md).
-- Sigma pack 0.2.0: persistence, privilege escalation, credential access, the lethal trifecta, instruction poisoning, runaway loops, personal data sent out, and a burst correlation for personal data, each with positive and negative fixtures.
-- Data classification on every event: `classes` (secret, credential store, personal data, source code, config) and `origin` (you, a project file, a file outside the project, the web, an MCP server, command output, the agent). Shown as chips in the replay, searchable (`class:credential origin:external_file`), usable in rules (`classes = [...]`, `origin = [...]`, also in the hook), and included in SIEM output (`action.classes`, `action.origin`; CEF `cs3`/`cs4`). Existing events are classified once on upgrade.
-- Secret detection covers about 90 kinds (up from 9 provider formats): cloud, AI, payment, code hosting, CI/CD and package registries, observability, chat and webhooks, database tokens and connection strings, PGP, PuTTY and age keys, and a generic high-entropy rule. The types are data (`crates/core/rules/secrets.toml`), each with the hosts it's expected to go to. A keyword prefilter and on-demand compilation keep the hook as fast as before (measured back to back). Every type has positive and negative test cases; a benign corpus measures 0 false positives. Existing data is re-redacted once on upgrade.
-- References and placeholders (`${VAR}`, `<your-key>`, `os.environ[…]`) and names about a secret (`secret_name`, `password_hash`) are no longer reported as secrets.
-- MITRE ATLAS (v2026.11) joins SOC 2 and the OWASP Agentic Top 10 as a verified control framework.
+## [0.2.0] - 2026-12-13
 
-### Renamed to helmlock
-- The product, command, packages and data directory are now **helmlock** (helmlock.dev; repository github.com/BattleshipSec/helmlock). Environment variables are `HELMLOCK_*`.
-- Nothing breaks for an existing install: the previous environment variable names still work (with a one-line deprecation warning), an existing data directory is detected and you're told how to move it, older database files are used as is, `install`, `setup` and `doctor` replace older hook entries, self-protection still covers older data directories, and evidence bundles exported before the rename still verify. The details are in `docs/RENAMING.md`.
+The first public release. 0.1.0 was never published, so 0.2.0 includes everything below.
 
-### Enforcement (Phase C, feature-complete; see docs/enforcement.md and docs/phase-c-dod.md)
-- Decisions before the action in Claude Code: every rule can `observe` (the default), `warn`, `guide`, `ask` or `block`, switched per rule in `rules.toml` (`[decisions]`). Every built-in rule has a written message and guidance telling the agent what to do instead.
-- `helmlock setup claude-code` now installs a synchronous `PreToolUse` hook (re-run it after upgrading); the other hooks stay in the background.
-- Receipts: every decision above observe is recorded, chained in the ledger, and stored in a new `decisions` table; `ask` and `block` receipts are signed, and a checkpoint is forced after each block.
-- Fail modes (open for observe/warn/guide, closed for ask/block, configurable in `[fail]`); a broken `rules.toml` falls back to the last good policy.
-- `helmlock pause` / `resume` (enforcement only; recording continues) and `helmlock policy test`.
-- Codex CLI, Cursor and Gemini CLI: the same decisions through each agent's hooks (exit 2 with a reason to block; Cursor's native ask for shell and MCP), and `helmlock install` to set up all four agents (backed up, idempotent, `--dry-run`, `--remove`; pre-tool hooks fail closed once a rule enforces). Formats follow the agents' docs; `helmlock hook-fields` helps confirm them without sharing data.
-- Hooks called by another agent through Claude Code's settings (Cursor, Devin CLI) are recorded under the right agent.
-- Hook latency: patterns compile only when a rule is checked, and only rules above observe are checked in the hook. p99 4.8 ms with the default policy and about 11 ms with every rule blocking (Linux); a `bench-hook` benchmark and a CI job measure macOS and Windows.
-- Self-protection, always on and enforced during a pause: agents can't read helmlock's data, change the policy, remove or switch off helmlock's hooks (edits to agent settings are simulated and allowed only if the hooks survive), replace the binary, or run helmlock's state-changing commands. Commands are read through `sh -c`, `eval`, PowerShell `-EncodedCommand`, `cmd /c`, base64 piped to a shell, and Windows and macOS path forms. `install` pins the data directory into each hook command.
-- Detecting what self-protection can't stop: `helmlock doctor` checks every agent's hooks (each event hooked, nothing switching them off, entries current) and `doctor --fix` reinstalls them; `helmlock up` watches the agents' settings and records `integrity.hook_removed`; Claude Code tool calls that ran without reaching the hook while it was installed become `integrity.enforcement_gap` findings. `setup claude-code` now pins the data directory like `install`. Every known technique is listed with its outcome and test in docs/bypass-catalog.md.
-- Fix: `${VAR}` in a command no longer splits it at the braces (affected every rule).
-- Provenance rules: a rule can decide on what happened earlier in the session (`[rule.context]`: `after_injection`, `untrusted_input`, `secret_destination`, `first_contact`). The new built-in `exfil.secret-after-injection` flags a secret sent somewhere other than its own service after a possible prompt injection; at `block`, the hook stops it. Secrets sent by reference (`curl -d @.env`, `$TOKEN`) count. The session's history is folded into a MAC-protected state; rewriting the spool is detected (`session_context_reset`) and fails closed. `helmlock demo` shows the scenario. See docs/provenance.md.
-- Informed approvals (part 1): when a rule asks and the agent can't prompt (Codex CLI, Gemini CLI, Cursor outside shell and MCP, Claude Code sessions that never prompt), the hook asks you through `helmlock up` and waits; answer with `helmlock approve` (a real terminal and a short code, never anything the agent sees). Answers are MAC-signed; approvals can cover one call, the session, or a time window; a late approval lets the retry through; every step is a signed receipt (new `approvals` table). Re-run `helmlock install` after a rule asks, for a long enough hook timeout. See docs/approvals.md.
-- Informed approvals (part 2): an Approvals page in the local UI (live; the only state-changing local endpoint, with a CSRF token and same-origin checks, refusing automated browsers), desktop notifications from `helmlock up`, answers at the agent's own prompt recorded as inferred, and `ask_via = "helmlock"` per rule.
-- Presets and the policy simulator: `helmlock policy preset` (`observe-everything`, `developer-safe`, `strict`, each listing what it doesn't stop), `helmlock policy set`, and `helmlock policy simulate`, which replays your recorded history through a candidate policy with the hook's own logic (a test checks hook and simulator agree). Each rule's page shows what it would have done at another decision; the UI never changes policy.
-- SIEM export (framework): `sinks.toml` with OCSF 1.10/1.8 (file, HTTP), an S3-compatible archive, OTLP logs and Standard Webhooks; at-least-once delivery from the store with per-type cursors, backoff, pausing on configuration errors, quarantine of refused events and a bounded backlog; `helmlock sinks list|test|flush`; never on the hook path. See docs/siem.md.
-- SIEM destinations: Splunk HEC (sourcetypes, CIM-style fields), Elastic (`_bulk` create with the event id, ECS, per-item errors), Datadog (logs intake v2, the 18-hour limit handled), Microsoft Sentinel (Logs Ingestion API with Entra client credentials, ASIM-shaped records, a DCR and table template in `content/sentinel/`), and syslog (RFC 5424 over TLS by default, octet counting, JSON or CEF, an optional private CA).
-- Detection content pack (`content/`, versioned on its own): Sigma rules for exfiltration after prompt injection, self-protection, removed hooks, enforcement gaps, history reset, policy probing and first contact after a secret read, and fast approvals, each with positive and negative fixtures checked in CI; pySigma pipelines, a Splunk dashboard, Sentinel hunting queries, and a manual workflow that generates per-SIEM queries.
-- GitHub Copilot CLI: `helmlock install --agent copilot-cli` writes helmlock's own `~/.copilot/hooks/helmlock.json` (its PascalCase hooks take Claude-style payloads, so decisions use the Claude Code protocol), and its sessions are replayed from those hook payloads.
-- `helmlock uninstall [--restore-backup]` (restores the pre-install file only if it's unchanged since, otherwise shows what changed), `helmlock coverage` (per-agent coverage as data; `docs/enforcement-coverage.md` is generated from it and tested), and `helmlock discover` (agents installed and running, their MCP servers, hook status; read-only).
-- Evidence bundles: `helmlock evidence export --session|--days` writes one signed JSON file (manifest over section hashes, a contiguous run of ledger records ending at a signed checkpoint, raw receipts, context events); `helmlock-verify` (a new standalone crate with three dependencies) and an offline `verify.html` (WebCrypto) check it; the format is docs/evidence-format.md.
-- Canary files: `helmlock canary add` writes a decoy credential (generated at run time, never committed); reading it is a critical `canary.read` finding and sending its value is `canary.sent`, both blockable, detected locally.
-- `docs/aarm.md`: a partial AARM self-assessment, every requirement mapped to a component and a test (kept in sync by a test).
-- Claude Code's pre-tool hook now fails closed (`onFailure: block`) once a rule asks or blocks, like Codex and Cursor.
-- Fix: on Windows, every hook call waited about 2 s for a file lock it could never get (the spool file is now opened so it can be locked).
-- Signed team policy: `helmlock server policy push` publishes an organization's policy floor, signed with a per-organization key that `helmlock login` pins (fingerprint shown); sync fetches and verifies it, and the hook layers it so no local setting can weaken a rule it decides on (or disable it, fail it open, or pause enforcement when the org forbids it). A policy that doesn't verify is never used and is recorded as `org_policy_invalid`.
-- Exemptions: `helmlock exempt request --rule … --for 7d --reason …`, granted or denied with `helmlock server exemptions`; a grant ships in the next signed version, expires on its own, and every affected decision names it.
-- Sync now carries decision, approval and integrity receipts, and signed checkpoints with the device's key: the server pins the key, verifies checkpoints, and reports a chain cut back and rewritten below a signed head (`truncated`), forged checkpoints and key changes.
-- `helmlock policy test` now layers the organization's policy, canaries and exemptions exactly as the hook does (it used to read only `rules.toml`). Decision receipts record the org policy version.
-- Team approvals: `ask_via = "team"` sends an ask to the team server, forwarded by `helmlock up` (the hook never touches the network). Owners and admins other than the requester answer on the server's new Approvals page (Slack destinations get a link); the answer is signed with the organization's key and the requester's computer accepts nothing else for that request. `helmlock server policy push -` reads the policy from standard input.
-- Fix: `helmlock sync` on a computer with nothing imported yet now still fetches the organization's policy.
-- Tests: the S3 archive sink has its own mock-receiver test, and every destination test now checks that blocked actions arrive.
-- Managed install for MDM: `helmlock install --managed` (as root or administrator) writes each agent's managed or system hook configuration (Claude Code's managed-settings drop-in, optionally `allowManagedHooksOnly`; Codex, Cursor, Gemini CLI and Copilot CLI system files), a root-owned binary, `managed.toml` (team server, organization, pinned policy key, `allow_pause`) and a signed policy copy. The floor then holds without a login and can't be re-pinned by a user; `helmlock login` is pinned to the managed server. `helmlock doctor --managed` checks completeness, signatures and root ownership along every path. Sample scripts for Jamf, Kandji, Intune and Linux are in docs/mdm/.
+### Added
 
-### Fixed after hands-on testing
-- An `ask` rule added after the hooks were installed could let the action run unasked: the agent killed the hook at its short timeout while it waited for an approval, and allowed the call. The hook now knows its time limit (`--pre-timeout`, written by `install`) and never waits past it; a cut-short wait denies and keeps the request open, so a later approval lets the retry through. `helmlock policy set` and `policy preset` now update the hooks already installed (fail-closed and the longer timeout), keeping their binary and a backup. `policy set` also creates the data directory on a new machine instead of failing.
-- Self-protection fills in variables a command line assigns literal values, so `G=helm; B=lock; …/${G}${B} pause` is blocked like `helmlock pause`. Values computed at runtime are still missed (docs/bypass-catalog.md).
-- The data directory is created owner-only even when `helmlock install` is the first command run (it was 755), and `doctor` no longer also calls a world-readable directory private.
-- `helmlock policy test --read <path>` and `helmlock search` no longer count as reading the path they ask about, so a `block` on SSH keys doesn't stop an agent from checking the policy (`--payload FILE` is still a read).
-- `Cargo.lock` no longer pins yanked crates (`serde` 1.0.230, `sha2` 0.11.3, `pin-project-lite` 0.2.19).
-- The local UI says when an approval is waiting: a banner on every page with what the agent wants and a link to answer, a count on the Approvals item in the sidebar, and the count in the tab title.
-- The session replay shows what helmlock decided on each event (blocked, asked and how it ended, warned, guided, paused, or helmlock failing), with the rule, reason and guidance; a line under the session header counts them and lists the session's integrity events. The overview lists the latest integrity events, such as a pause. New read endpoints: `GET /api/v1/sessions/{id}/decisions` and `GET /api/v1/integrity` (local mode).
+**Recording and replay**
+- Import of Claude Code sessions, past and live, from `~/.claude/projects` on macOS, Linux and Windows: subagents, edits with diffs, spilled long outputs and best-effort exit codes. Raw records are kept compressed, so history survives Claude Code's transcript cleanup.
+- OpenAI Codex CLI, Gemini CLI and Cursor (CLI and IDE) sessions import and replay alongside Claude Code's; GitHub Copilot CLI sessions are replayed from its hooks ([docs/agents.md](docs/agents.md)).
+- OpenTelemetry input: `helmlock up` receives OTLP/HTTP (protobuf or JSON) on 127.0.0.1:4318, so SDK-based agents (OTel GenAI, OpenInference) show up in the same UI. `setup claude-code --otel` sends Claude Code's telemetry there without overwriting existing OpenTelemetry settings.
+- An optional Claude Code hook (`helmlock setup claude-code`) for sub-second live updates; hook and transcript reports of the same action merge into one event.
+- A local web UI on `127.0.0.1`: a security overview as the home screen (risky actions, secret reads, prompt injection, new domains and MCP servers, log integrity), sessions and a replay with tool cards, inline diffs and nested subagents, keyboard navigation and a command palette (Ctrl/Cmd+K), full-text search with filters, findings, a files view, a Tools page, and live updates.
+- Causal chains: from any risky event, "Trace it back" shows the prompt, the outside content read before it (possible prompt injection and its source highlighted) and the reasoning that led to it.
+- Every event carries OpenTelemetry-compatible trace and span ids, a surface (operational, cognitive, contextual), derived context (domains, SQL), a data class (secret, credential store, personal data, source code, config) and an origin (you, a project file, a file outside the project, the web, an MCP server, command output, the agent). All are searchable (`surface:`, `class:`, `origin:`) and the event format has a published JSON Schema.
+- Export of a session as a self-contained offline HTML report (strict CSP, no network), Markdown or JSON, all redacted.
+- A tamper-evident ledger: a hash chain over every ingested record, Ed25519-signed checkpoints, and `helmlock verify`.
 
-### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
-- Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.
-- `helmlock server`: local accounts (argon2id), organizations, owner/admin/member roles and projects; members see their own and their projects' sessions, owners and admins see everything, enforced by Postgres row-level security; an append-only access log of every view and export.
-- Encryption at rest of full content with per-organization keys (crypto-shredding on deletion), and per-organization retention.
-- `helmlock login` / `logout`: connect a computer with a browser approval (RFC 8628 device flow); revocable per-device tokens, stored hashed.
-- Sync: `helmlock sync`, and every 30 s while `helmlock up` runs after `helmlock login`. Redacted previews and redacted full outputs only (never raw records or secret values); the server decides who owns the data; idempotent, resumes after being offline.
-- Per-device chain verification: the server checks every synced ledger record and reports gaps, breaks, rewrites and later edits.
-- Docker: a distroless, non-root image and `compose.yaml` (server and Postgres); CI tests two laptops syncing through it and scans the image.
-- Team UI: sign in on the server, switch organizations, see every page scoped to what you may see, manage your computers, and (admins) read the access log.
-- Alerts and exports: Slack and HMAC-signed webhooks for serious new findings, OTLP/HTTP log export of every finding with trace/span ids and control tags; destination URLs encrypted, private addresses refused.
-- Team UI: sessions show who they belong to, with filters by developer and team project.
+**Detection**
+- Risk rules for secret reads, destructive commands (`rm -rf` outside the project, force pushes, `git reset --hard`, DROP and TRUNCATE, infrastructure and disk commands), remote code execution (`curl | sh`, decode-and-run, `eval`), uploads and new domains, package installs, publishes and new MCP servers, changed MCP tool descriptions and server versions, large database reads, and edits to CI, agent and shell-startup files.
+- Rules for persistence (cron, launchd, systemd, Windows scheduled tasks and Run keys, login items, git hooks, editor startup tasks, SSH authorized_keys), privilege escalation (sudo, setuid and capabilities, sudoers, container escapes, system directories, library preloading), credential access (browser password and cookie stores, cloud CLIs printing tokens, cloud metadata endpoints), reconnaissance (environment dumps, network scans, system secrets, disk-wide secret searches), security bypass (`--no-verify`, hooks or shell history switched off, firewall or antivirus off, world-writable files, agents set to approve themselves), database changes (DELETE or UPDATE without WHERE, migrations against remote hosts) and supply chain (installs from URLs or other registries, look-alike package names).
+- Session-aware rules: the lethal trifecta (private data and, from elsewhere, untrusted content read, then data sent out), a secret sent somewhere other than its own service after a possible prompt injection, poisoned agent instructions (memory, skill and command files changed; injection-like text written to instructions; instructions changed right after untrusted content), runaway loops (`[limits]` in `rules.toml`), and personal data sent out (checked card numbers, US SSNs, UK National Insurance numbers, IBANs, or contact details in bulk).
+- Prompt-injection detection in content the agent read, with low, medium or high confidence (instruction overrides, fake role turns, hidden characters, encoded payloads, hidden HTML).
+- Secret exposure tracking: a secret the agent read and later sent over the network, to an MCP server or into a file is flagged, tracked by keyed fingerprint only. Secrets sent by reference (`curl -d @.env`, `$TOKEN`) count.
+- Secret detection for about 90 kinds of credentials (cloud, AI, payment, code hosting, CI and package registries, observability, chat and webhooks, database tokens and connection strings, private keys, JWTs) plus high-entropy values assigned to credential-like names ([docs/secrets.md](docs/secrets.md)).
+- Every rule is tagged with the SOC 2, OWASP Agentic Top 10 and MITRE ATLAS controls its findings are evidence for, verified against the official sources ([docs/controls.md](docs/controls.md)). Filter findings by control.
+- Each rule's precision and recall on a synthetic corpus, with known misses and false positives, are published in [docs/detection.md](docs/detection.md) and enforced in CI.
+- Custom rules in TOML, including conditions on the session's history (`[rule.context]`), data classes and origins.
+- `helmlock skills`: scans skills, slash commands, subagents, plugins, Cursor rules and MCP configurations for risky commands, downloads, obfuscation and injection-like text, and lists what's new or changed since the last scan.
+- `helmlock canary add`: a decoy credential file; reading it or sending its value is a critical finding.
 
-## [0.2.0] - not released yet (draft)
+**Enforcement**
+- Every rule can `observe` (the default), `warn`, `guide`, `ask` or `block` before a tool runs, per rule in `rules.toml`. Each built-in rule tells the agent what to do instead.
+- Supported in Claude Code. In beta in Codex CLI, Cursor, Gemini CLI and Copilot CLI: the hook formats follow each agent's documentation but aren't yet confirmed on the real agents.
+- `helmlock install` and `uninstall [--restore-backup]` for all five agents (backed up, idempotent, `--dry-run`).
+- Presets (`observe-everything`, `developer-safe`, `strict`, each listing what it doesn't stop), `helmlock policy set`, `policy test` and `policy simulate`, which replays your recorded history through a candidate policy with the hook's own logic.
+- Approvals: when a rule asks and the agent can't prompt, helmlock asks you instead, through an Approvals page, desktop notifications or `helmlock approve`, with grants for one call, the session or a time window.
+- `helmlock pause` and `resume` (enforcement only; recording continues).
+- Signed receipts for every decision, chained in the ledger.
+- `helmlock doctor` checks each agent's hooks (`--fix` reinstalls them), `helmlock coverage` shows what helmlock sees in each agent, and `helmlock discover` lists the agents on this machine and whether they're hooked.
 
-The first public release. 0.1.0 was never published, so 0.2.0 includes everything below. The maintainers tag and publish it (docs/MAINTAINER_TODO.md).
+**Export and evidence**
+- SIEM export, durable and off the hook path: OCSF (file, HTTP), an S3-compatible archive, OTLP logs, Standard Webhooks, Splunk HEC, Elastic, Datadog, Microsoft Sentinel and syslog over TLS with CEF; `helmlock sinks list|test|flush`.
+- A Sigma detection pack (`content/`) with tested fixtures, pipelines for Splunk, Sentinel and Elastic, a Splunk dashboard and Sentinel hunting queries.
+- Signed evidence bundles (`helmlock evidence export`), checked offline with the standalone `helmlock-verify` or `verify.html`.
 
-### Security and audit (new in 0.2)
-- Event model v2: OpenTelemetry-compatible trace and span ids, AgentTrace surfaces (operational, cognitive, contextual) and derived context (domains, SQL) on every event; a published JSON Schema, with invalid events quarantined. A surface filter in the replay and `surface:` in search. Rule `data.large-sql-read`.
-- Verified SOC 2 and OWASP Agentic Top 10 control tags on every risk rule; filter findings by control (Risks page, API, `control:` search); `docs/controls.md`.
-- The home screen is now a security overview (risky actions, secret reads, prompt injection, new domains and MCP servers, log integrity); sessions moved to `/sessions`.
-- Causal chains: from any risky event, "Trace it back" shows the prompt, the outside content read before it (with possible prompt injection and its source highlighted) and the reasoning that led to it.
-- Prompt-injection detection with low/medium/high confidence (instruction overrides, fake role turns, hidden characters, encoded payloads, hidden HTML); measured false-positive rate in `docs/detection.md`.
-- Secret exposure tracking: a secret the agent read and later sent over the network, to an MCP server or into a file is flagged (high/medium), tracked by keyed fingerprint only; the causal chain shows where it was first seen.
-- Tools page: MCP servers and tools the agents used, with changed tool descriptions (tool poisoning) and server versions flagged.
-- OpenAI Codex CLI, Gemini CLI and Cursor (CLI and IDE) sessions import and replay alongside Claude Code's (`docs/agents.md`).
-- OpenTelemetry input: `helmlock up` receives OTLP/HTTP (protobuf or JSON) on 127.0.0.1:4318, so SDK-based agents (OTel GenAI, OpenInference) show up in the same UI; `setup claude-code --otel` sends Claude Code's telemetry there without ever overwriting existing OTEL settings.
-- First imports are about 18x faster.
+**Team server (preview)**
+- `helmlock server` on Postgres: accounts, organizations, roles and projects with row-level security, encryption at rest with per-organization keys, retention, an access log, and a team UI.
+- `helmlock login`, `logout` and `sync` (redacted data only), with per-device chain verification on the server.
+- An organization's signed policy floor, time-limited exemptions, team approvals, Slack and webhook alerts, and OTLP export.
+- Managed installs for MDM: `helmlock install --managed` and `helmlock doctor --managed`, with sample scripts for Jamf, Kandji, Intune and Linux.
+- A distroless, non-root Docker image and `compose.yaml`.
 
-### Foundations
-- **Import of Claude Code sessions:** past and live, from `~/.claude/projects` on macOS, Linux and Windows. It covers subagents, edits with diffs, spilled long outputs and best-effort exit codes. Raw records are kept compressed, so history survives Claude Code's transcript cleanup.
-- **Optional Claude Code hook** (`helmlock setup claude-code`) for sub-second live updates. Hook and transcript reports of the same action merge into one event.
-- **Local web UI** on `127.0.0.1`:
-  - a sessions list, and a session replay with tool cards, inline diffs and nested subagents;
-  - keyboard navigation and a command palette (Ctrl/Cmd+K);
-  - full-text search with filters, a risk feed, a files view, and live updates.
-- **Risk highlighting:** user-extensible TOML rules for secret reads, destructive commands, remote code execution, network uploads, new domains and MCP servers, package installs and publishes, and changes to CI, agent or shell-startup files, plus prompt-injection heuristics. Findings explain what matched.
-- **Secret redaction** in everything the timeline shows, search, risk explanations and exports.
-- **Tamper-evident ledger:** a hash chain over every ingested record, Ed25519-signed checkpoints, and `helmlock verify`.
-- **Export:** a self-contained, offline HTML report (strict CSP, no network), Markdown and JSON.
-- **Commands:** `helmlock` / `up`, `import`, `search`, `export`, `verify`, `setup claude-code`, `doctor`, `hook`, `demo` (synthetic sessions in a throwaway folder) and `purge` (deletes only helmlock's own files, after confirmation).
-- Security policy, contribution and maintainer guides, and public-repo safety checks in CI.
-- Release packaging (cargo-dist): binaries for macOS, Linux and Windows, shell and PowerShell installers, and the npm package `helmlock`. Fuzz targets for the parsers that read hostile input.
-- `docs/architecture.md`: how the pieces fit together.
+**Packaging**
+- Binaries for macOS, Linux and Windows, shell and PowerShell installers, and the npm package `helmlock`.
+- `helmlock demo` (synthetic sessions in a throwaway folder) and `helmlock purge` (deletes only helmlock's own files, after confirmation).
 
 ### Changed
-- The project is named **helmlock** (package `helmlock`, website helmlock.dev). Hook entries, data directories, database files and environment variables from its earlier working names keep working, and evidence bundles exported under them still verify; see `docs/RENAMING.md`.
+- The project is named **helmlock** (helmlock.dev, github.com/BattleshipSec/helmlock); environment variables are `HELMLOCK_*`. Hook entries, data directories, database files and environment variables from its earlier working names keep working (with a one-line deprecation warning), and evidence bundles exported under them still verify ([docs/RENAMING.md](docs/RENAMING.md)).
+- `helmlock setup claude-code` installs a synchronous pre-tool hook, so policy can act before a tool runs. Re-run it after upgrading.
+- First imports are about 18× faster.
+- References and placeholders (`${VAR}`, `<your-key>`, `os.environ[…]`) and names about a secret (`secret_name`, `password_hash`) are no longer reported as secrets. Existing data is re-redacted once on upgrade, and existing events are classified once.
+
+### Fixed
+- `${VAR}` in a command no longer splits it at the braces (this affected every rule).
+- On Windows, every hook call no longer waits about 2 seconds for a file lock.
+- `helmlock policy test --read <path>` and `helmlock search` no longer count as reading the path they ask about.
+- `helmlock sync` on a computer with nothing imported yet still fetches the organization's policy.
+- `helmlock policy set` creates the data directory on a new machine instead of failing.
+- `Cargo.lock` no longer pins yanked crates.
+
+### Security
+- Self-protection, always on and enforced during a pause: agents can't read helmlock's data, change the policy, remove or switch off its hooks, replace its binary, or run its state-changing commands, including through `sh -c`, `eval`, encoded PowerShell, `cmd /c`, base64 piped to a shell, and variables assigned on the same command line ([docs/bypass-catalog.md](docs/bypass-catalog.md)).
+- Tool calls that ran without reaching an installed hook, and hooks removed from an agent's settings, are recorded as integrity findings.
+- Pre-tool hooks fail closed once a rule asks or blocks, where the agent allows it; a broken `rules.toml` falls back to the last good policy.
+- An `ask` rule added after the hooks were installed could let an action run unasked when the agent killed the hook at its timeout. The hook now knows its time limit and denies instead of waiting past it, and `policy set` and `policy preset` update installed hooks to match.
+- Rewriting a session's hook spool to hide earlier activity is detected and fails closed.
+- The data directory is created owner-only even when `helmlock install` is the first command run.
+- Transcript content is never rendered as HTML, and the UI and exports use a strict CSP. The only state-changing local endpoint (approvals) checks a CSRF token and the origin.

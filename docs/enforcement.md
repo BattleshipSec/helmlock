@@ -2,10 +2,10 @@
 
 helmlock can now act **before** an agent's tool call runs, not only record it afterwards. Every rule has a decision, and **every rule observes by default**: nothing changes until you switch a rule yourself.
 
-**Status (Phase C):**
-- **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b); Copilot CLI (C5). What helmlock sees in each is in [enforcement-coverage.md](enforcement-coverage.md), generated from the code. The last four follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
-- **Also done:** hook latency (C1c), self-protection (C4a) and its detection side (C4b: `doctor`, the settings watcher, enforcement gaps), and provenance rules (C2, [provenance.md](provenance.md)).
-- **Next:** informed approvals (C3), SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
+**Status:**
+- **Claude Code: supported** (tested on the real agent).
+- **Codex CLI, Cursor, Gemini CLI and Copilot CLI: Beta:** hook format implemented, not yet confirmed on the real agent (see [MAINTAINER_TODO.md](MAINTAINER_TODO.md)). Check them on your own machine with "Checking the formats" below.
+- What helmlock sees and can do in each agent is in [enforcement-coverage.md](enforcement-coverage.md), generated from the code.
 
 ## Decisions
 
@@ -64,6 +64,7 @@ helmlock install --remove           # take helmlock's hooks out again
 
 | | Claude Code | Codex CLI | Cursor | Gemini CLI |
 |---|---|---|---|---|
+| **Status** | supported | beta | beta | beta |
 | **Config written** | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.cursor/hooks.json` | `~/.gemini/settings.json` |
 | **Decides before** | every tool (`PreToolUse`) | shell, `apply_patch`, MCP and local tools (`PreToolUse`) | shell, MCP, file reads (their own hooks); other tools (`preToolUse`) | every tool (`BeforeTool`) |
 | **`block`** | JSON deny + reason | exit 2 + reason | exit 2 + JSON deny + reason | exit 2 + reason |

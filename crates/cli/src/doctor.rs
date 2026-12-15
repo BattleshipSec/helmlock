@@ -401,7 +401,7 @@ fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
 fn other_agent_checks(out: &mut Vec<Check>) {
     let names = crate::agents::OtherAgents::detect().names();
     out.push(ok(if names.is_empty() {
-        "No Codex CLI, Gemini CLI or Cursor history found (that's fine if you don't use them)"
+        "No Codex CLI, Gemini CLI or Cursor history found (that's fine if you don't use them; Copilot CLI is recorded through its hooks)"
             .to_owned()
     } else {
         format!("Also recording: {}", names.join(", "))

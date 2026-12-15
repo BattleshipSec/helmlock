@@ -84,7 +84,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
    - Already done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, issue and PR templates, and the `public-safety` CI check.
    - done: cargo-dist configuration (release binaries for macOS, Linux and Windows, the npm installer `helmlock`), fuzz targets, the performance check;
    - done: `helmlock demo`, `purge`, `docs/architecture.md`;
-   - done: V1 Phase A (security overview, causal chains, injection detection, secret tracking, inventory, Codex/Gemini/Cursor, OTLP receiver); the version is `0.2.0` and `CHANGELOG.md` has the release-notes draft;
+   - done: V1 Phase A (security overview, causal chains, injection detection, secret tracking, inventory, Codex/Gemini/Cursor, OTLP receiver); the version is `0.2.0` and `CHANGELOG.md` has the 0.2.0 entry (dated 2026-12-13);
 
    The agent **doesn't** push the tag.
 2. **You:** add repository secrets under *Settings → Secrets and variables → Actions*: `NPM_TOKEN`, plus `CARGO_REGISTRY_TOKEN` if you publish to crates.io.
@@ -111,7 +111,7 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
    - (if published) `cargo install helmlock`.
 
    Run `helmlock`, open a session, run `helmlock verify`.
-7. **You:** announce it. **Agent:** README badges, a GIF from `helmlock demo`, and the CHANGELOG.
+7. **You:** announce it, and add the GIF at `docs/assets/demo.gif` (the README already shows it). Done by the agent (2026-12-15): the README's release note, Quickstart from the released binaries, and the CHANGELOG. Still open: README badges, if you want them.
 
 ## 6. After the release
 
@@ -121,4 +121,4 @@ The code and docs already use these names (DECISIONS #173). None of them cost an
 
 ---
 
-*Last updated: 2026-12-12. The agent keeps this file current as milestones land; if something here is outdated, ask it to refresh the list.*
+*Last updated: 2026-12-15. The agent keeps this file current as milestones land; if something here is outdated, ask it to refresh the list.*

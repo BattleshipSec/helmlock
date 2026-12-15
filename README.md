@@ -6,16 +6,16 @@
 
 helmlock records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is feature-complete and not yet released ([docs/team-server.md](docs/team-server.md)), and so are enforcement, approvals and SIEM export (Phase C, [docs/phase-c-dod.md](docs/phase-c-dod.md)). Everything below works from source. Once released, install with `npx helmlock` or the shell/PowerShell installers on the GitHub release; the command is `helmlock`. The team server image will be `ghcr.io/battleshipsec/helmlock`.
+> **0.2.0 is out.** Install: `npx helmlock@latest demo` · [release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.2.0)
 
-<!-- GIF placeholder: the security overview, then a replay of a risky session from `helmlock demo` -->
+![helmlock demo](docs/assets/demo.gif)
 
 ## What it does
 
 - **Secret exposure tracking:** a secret the agent read (a `.env` file, command output, a web page) and later sent over the network, to an MCP server or into a file is flagged, tracked by fingerprint, never by value ([docs/secrets.md](docs/secrets.md)).
 - **Causal chain:** from any risky event, trace back to the prompt, the outside content the agent read (possible injection highlighted, with the web page or file it came from) and the reasoning before it.
 - **Security overview** (the home screen): one plain-language status line, counts by severity, the top findings, first contact with new domains and MCP servers, and a live check of the log's integrity. Every number links to the matching findings, and every finding to the exact moment in the session.
-- **Highlights risky actions, and can stop them before they run** if you choose (every rule observes by default; Claude Code, Codex CLI, Cursor, Gemini CLI and Copilot CLI, [docs/enforcement.md](docs/enforcement.md)): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, prompt injection in tool output, persistence (cron, launch agents, services, git hooks), privilege escalation, browser and cloud credential access, reconnaissance, switching off security checks, database writes without WHERE, look-alike packages, the lethal trifecta (private data and untrusted content read, then data sent out), poisoned agent instructions, runaway loops and personal data sent out. Each rule's precision and recall on a synthetic corpus are published in [docs/detection.md](docs/detection.md). Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
+- **Highlights risky actions, and can stop them before they run** if you choose: in Claude Code, and in beta in Codex CLI, Cursor, Gemini CLI and Copilot CLI (every rule observes by default; [docs/enforcement.md](docs/enforcement.md)). It covers secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, prompt injection in tool output, persistence (cron, launch agents, services, git hooks), privilege escalation, browser and cloud credential access, reconnaissance, switching off security checks, database writes without WHERE, look-alike packages, the lethal trifecta (private data and untrusted content read, then data sent out), poisoned agent instructions, runaway loops and personal data sent out. Each rule's precision and recall on a synthetic corpus are published in [docs/detection.md](docs/detection.md). Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `helmlock verify` and on the overview.
 - **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, nested subagents, and a filter for actions, reasoning and inputs. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
 - **Imports sessions from Claude Code, OpenAI Codex CLI, Gemini CLI and Cursor** (macOS, Linux, Windows), past and live, and keeps history after an agent deletes old transcripts.
@@ -31,6 +31,17 @@ helmlock records everything your coding agents do (prompts, tool calls, shell co
 | To browse sessions, usage and cost | Local session viewers (claude-view, Agentlytics, AgentsView, ccsight, …) | Leads with security: findings, secrets, injection, new tools, and a log you can verify. Usage numbers are a side note. |
 | To improve agents: traces, evals, prompt iteration | Observability and eval platforms (Phoenix, Langfuse, LangSmith, …) | Doesn't evaluate quality. It proves what an agent *did* on your machine, flags what matters for security, and explains why, with evidence mapped to SOC 2 and OWASP controls. |
 
+Tools that guard coding agents tend to do one part of the job: block risky commands in a hook, keep credentials away from the agent, or log activity. helmlock does these together:
+
+| | helmlock |
+|---|---|
+| Local-first recording | Every prompt, tool call, result and subagent, in a local database; no account, no telemetry. |
+| Blocking before execution | Policy decides in the agent's pre-tool hook: observe, warn, guide, ask or block ([enforcement](docs/enforcement.md)). Claude Code supported; four more agents in beta. |
+| Causal chain | From any finding back to the prompt, the outside content read before it, and the reasoning. |
+| Secret tracking | A secret seen in one place and sent somewhere else is flagged, tracked by fingerprint, never stored ([secrets](docs/secrets.md)). |
+| Tamper-evident log | Hash chain with signed checkpoints; `helmlock verify` ([event schema](docs/event-schema.md)). |
+| SIEM export | OCSF, Splunk, Sentinel, Elastic, Datadog, syslog/CEF, plus a tested Sigma pack ([SIEM](docs/siem.md)). |
+
 ## What it is and isn't
 
 - **It is** a security and audit record of what your coding agents did: what ran, what was read and changed, what looks risky and why, kept locally and verifiable.
@@ -40,52 +51,47 @@ helmlock records everything your coding agents do (prompts, tool calls, shell co
 
 ## Supported agents
 
-| Agent | Status |
-|---|---|
-| Claude Code | Supported: transcripts, plus an optional hook for sub-second live updates |
-| OpenAI Codex CLI | Supported: rollout transcripts (`~/.codex/sessions`) |
-| Agents built with SDKs | Supported through OpenTelemetry (OTel GenAI and OpenInference spans) |
-| Gemini CLI | Supported: recorded chats (`~/.gemini/tmp/*/chats`), including the legacy JSON format |
-| Cursor | Supported: CLI agent transcripts and the IDE's chat history (read-only) |
+| Agent | Recording | Enforcement (decisions before a tool runs) |
+|---|---|---|
+| Claude Code | Transcripts, plus an optional hook for sub-second live updates | **Supported** (tested on the real agent) |
+| OpenAI Codex CLI | Rollout transcripts (`~/.codex/sessions`) | **Beta:** hook format implemented, not yet confirmed on the real agent (see [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md)) |
+| Cursor | CLI agent transcripts and the IDE's chat history (read-only) | **Beta:** hook format implemented, not yet confirmed on the real agent (see [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md)) |
+| Gemini CLI | Recorded chats (`~/.gemini/tmp/*/chats`), including the legacy JSON format | **Beta:** hook format implemented, not yet confirmed on the real agent (see [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md)) |
+| GitHub Copilot CLI | From its hooks, after `helmlock install` (no transcript import) | **Beta:** hook format implemented, not yet confirmed on the real agent (see [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md)) |
+| Agents built with SDKs | OpenTelemetry (OTel GenAI and OpenInference spans) | Not applicable |
 
-Locations, formats and limits: [docs/agents.md](docs/agents.md).
+Locations, formats and limits: [docs/agents.md](docs/agents.md) and [docs/enforcement-coverage.md](docs/enforcement-coverage.md).
 
 ## Quickstart
 
-Two ways to run it before the first release. **Option A** needs only Docker; **option B** installs the toolchain on your machine.
-
-### Option A: Docker (no toolchain installs)
-
-Needs [Docker Desktop](https://www.docker.com/products/docker-desktop/), [VS Code](https://code.visualstudio.com) with the **Dev Containers** extension, and Git. Rust, Node and pnpm all live inside the container.
-
-1. Clone the repo and open the folder in VS Code.
-2. **To see your own sessions** (optional; the demo works without this): copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `HELMLOCK_HOST_CLAUDE_PROJECTS` to your Claude Code `projects` folder, e.g. `/Users/<you>/.claude/projects` (macOS) or `/home/<you>/.claude/projects` (Linux). The folder is mounted read-only.
-3. Run **Dev Containers: Reopen in Container** (the first build takes a few minutes).
-4. In the container's terminal:
+1. **npm:** `npx helmlock@latest demo`. Needs npm install scripts enabled; pnpm 10 users should use the shell installer.
+2. **macOS and Linux:**
    ```bash
-   pnpm -C web install --frozen-lockfile && pnpm -C web build
-   cargo run -p helmlock -- demo --no-open --port 7777   # synthetic data
-   cargo run -p helmlock -- up --no-open --port 7777     # your real sessions
+   curl --proto '=https' --tlsv1.2 -LsSf https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.sh | sh
    ```
-5. Open the printed sign-in link (VS Code forwards the port; see the **Ports** tab).
+3. **Windows (PowerShell):**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -c "irm https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.ps1 | iex"
+   ```
+4. **Docker:** a dev container with everything inside ([docs/install.md](docs/install.md#docker-no-toolchain-installs)).
+5. **From source:** Rust 1.89+, Node.js 24 and pnpm ([docs/install.md](docs/install.md#from-source)).
 
-The container has an outbound firewall; if a download fails, see [docs/dev-environment.md](docs/dev-environment.md), which also covers Windows paths and GitHub Codespaces (the demo works there, but Codespaces can't see your local sessions).
+Then `helmlock demo` shows synthetic sessions in a throwaway folder, and `helmlock` imports your real sessions, opens the UI and keeps recording.
 
-### Option B: install from source
-
-Needs Rust 1.89+, Node.js **24** (not 25+), pnpm (`corepack enable pnpm`), and a C compiler for the bundled SQLite: `xcode-select --install` on macOS, `build-essential` on Linux, Visual Studio Build Tools (C++) on Windows (the Rust installer offers it).
+### Block risky actions in 60 seconds
 
 ```bash
-git clone https://github.com/BattleshipSec/helmlock.git
-cd helmlock
-pnpm -C web install --frozen-lockfile
-pnpm -C web build
-cargo install --path crates/cli
-helmlock demo     # try it on synthetic data first
-helmlock          # your real sessions: import, open the UI, keep recording
+helmlock policy preset developer-safe     # block key and credential reads and rm -rf outside the project; ask before curl | sh
+helmlock install --agent claude-code      # put helmlock's hook in Claude Code
+helmlock doctor                           # check the hook is in place
+helmlock policy test 'cat ~/.ssh/id_rsa'  # see what would happen, without running it
 ```
 
-If `helmlock` isn't found afterwards, open a new terminal (it's installed to `~/.cargo/bin`).
+Restart Claude Code and ask it to `cat ~/.ssh/id_rsa`. The command doesn't run, and Claude Code is told:
+
+> Reading SSH keys is restricted by your helmlock policy. Don't read SSH private keys. If you need SSH access, ask the user to run the command or to set up ssh-agent.
+
+`helmlock policy simulate` replays your recorded history through a policy before you switch it on ([docs/enforcement.md](docs/enforcement.md)).
 
 ## Commands
 
@@ -122,6 +128,13 @@ If `helmlock` isn't found afterwards, open a new terminal (it's installed to `~/
 
 Environment: `HELMLOCK_CLAUDE_DIR` (default `~/.claude`), `HELMLOCK_DATA_DIR`, `HELMLOCK_LOG`.
 
+## Limitations
+
+- **Hooks only see what the agent reports.** helmlock decides on the tool calls an agent sends to its hooks. Anything that runs inside an allowed program (a test script, a build step) is invisible to it, and so is any agent feature that doesn't go through a hook ([docs/enforcement-coverage.md](docs/enforcement-coverage.md), [bypass catalog](docs/bypass-catalog.md)).
+- **If the hook crashes:** <!-- TODO(maintainer): confirm the onFailure behaviour on the real agents, then state it here. Documented design: open while every rule only observes; closed once a rule asks or blocks, where the agent has a switch for it (Claude Code and Codex `onFailure`, Cursor `failClosed`); Gemini CLI has no switch. --> see [docs/enforcement.md](docs/enforcement.md#when-helmlock-itself-fails).
+- **Enforcement in Codex CLI, Cursor, Gemini CLI and Copilot CLI is beta:** the hook formats are implemented from each agent's documentation but not yet confirmed on the real agents.
+- **It isn't a sandbox.** It records, flags and can stop the actions its rules describe; it doesn't isolate the agent from your machine. Use a container or VM when you need isolation.
+
 ## Privacy and security
 
 - **Local only.** No telemetry; the server listens only on `127.0.0.1` and needs a per-launch sign-in link.
@@ -157,16 +170,16 @@ Every built-in rule is tagged with the SOC 2 and OWASP Agentic Top 10 controls i
 
 What comes next is a plan, not a promise; priorities may change. Details: [docs/plan-v1.md](docs/plan-v1.md).
 
-**v0.2: security core and more agents (done, not yet released)**
+**v0.2: security core and more agents (released 2026-12-13)**
 - [x] Security overview home screen; causal chains; prompt-injection detection with confidence; secret exposure tracking; MCP and tool inventory.
 - [x] Verified SOC 2 and OWASP Agentic Top 10 control tags on every rule ([docs/controls.md](docs/controls.md)).
 - [x] OpenAI Codex CLI, Gemini CLI and Cursor; an OpenTelemetry receiver for SDK-based agents.
 - [x] Event model v2: OpenTelemetry trace and span ids, AgentTrace surfaces, a published JSON Schema.
 - [x] About 18× faster first import.
-- [ ] First public release: binaries for macOS, Linux and Windows, and `npx helmlock` (the maintainers publish it). Homebrew is off for now.
+- [x] First public release: binaries for macOS, Linux and Windows, the shell and PowerShell installers, and `npx helmlock`. Homebrew is off for now.
 - [ ] `setup` for the Codex, Gemini CLI and Cursor hooks; gRPC and compressed OTLP.
 - [ ] Redact session titles, project paths and branch names too.
-- [ ] Signed and notarized binaries for macOS and Windows; a demo GIF.
+- [ ] Signed and notarized binaries for macOS and Windows.
 
 **v1.0: self-hostable team server (Phase B, feature-complete, not yet released; see [docs/team-server.md](docs/team-server.md) and the [definition-of-done check](docs/v1-dod.md))**
 - [x] Decisions: Apache-2.0, raw records never sync, visibility rules, the [threat model](docs/threat-model.md).
@@ -209,7 +222,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [Phase C done check](docs/phase-c-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [evidence format](docs/evidence-format.md), [AARM self-assessment](docs/aarm.md), [detection v2 plan](docs/plan-detection-v2.md), [team policy](docs/team-policy.md), [managed install](docs/managed-install.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [install](docs/install.md), [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [Phase C done check](docs/phase-c-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [evidence format](docs/evidence-format.md), [AARM self-assessment](docs/aarm.md), [detection v2 plan](docs/plan-detection-v2.md), [team policy](docs/team-policy.md), [managed install](docs/managed-install.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

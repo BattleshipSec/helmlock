@@ -422,7 +422,7 @@ pub fn run(
     };
     if targets.is_empty() {
         println!(
-            "No supported agent found (Claude Code, Codex CLI, Cursor, Gemini CLI). Use --agent to install for one anyway."
+            "No supported agent found (Claude Code, Codex CLI, Cursor, Gemini CLI, Copilot CLI). Use --agent to install for one anyway."
         );
         return Ok(std::process::ExitCode::SUCCESS);
     }

@@ -118,8 +118,8 @@ enum Command {
         pre_timeout: Option<u64>,
     },
     /// Install helmlock's hooks in your agents (Claude Code, Codex CLI, Cursor,
-    /// Gemini CLI), so your policy decides before tool calls. Default: every
-    /// agent found on this machine.
+    /// Gemini CLI, Copilot CLI), so your policy decides before tool calls.
+    /// Default: every agent found on this machine.
     Install {
         /// Only these agents (repeat for several).
         #[arg(long, value_enum)]

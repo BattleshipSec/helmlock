@@ -1,5 +1,7 @@
-//! The agents besides Claude Code: Codex CLI, Gemini CLI and Cursor. Each is
-//! read from its default location when that exists on this machine.
+//! The agents besides Claude Code whose transcripts helmlock reads: Codex CLI,
+//! Gemini CLI and Cursor, each from its default location when that exists on
+//! this machine. (Copilot CLI has no transcript reader: it is recorded through
+//! its hooks after `helmlock install`.)
 
 use std::path::PathBuf;
 
