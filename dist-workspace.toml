@@ -27,6 +27,8 @@ publish-jobs = ["npm"]
 github-build-setup = "../build-setup.yml"
 # Ship the Apache-2.0 NOTICE with every archive
 include = ["NOTICE"]
+# GitHub build provenance (artifact attestations) for every release artifact
+github-attestations = true
 # Dependabot keeps the actions in the generated release.yml up to date, so
 # allow it to differ from what dist would generate (CI section only).
 allow-dirty = ["ci"]

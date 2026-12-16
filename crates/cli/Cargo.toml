@@ -49,4 +49,6 @@ workspace = true
 [package.metadata.dist]
 dist = true
 npm-package = "helmlock"
-formula = "helmlock"
+# No `formula` while Homebrew is off (DECISIONS #183): with it set, dist
+# still planned a helmlock.rb artifact. Put back `formula = "helmlock"`
+# together with the homebrew installer.

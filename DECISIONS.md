@@ -1248,3 +1248,20 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - `dist-workspace.toml` drops `homebrew` from `installers` and `publish-jobs`, and the `tap`. The `publish-homebrew-formula` job is gone from `release.yml`; `allow-dirty = ["ci"]` lets the hand-edited workflow differ from what dist generates.
      - Users install with `npx helmlock`, the shell and PowerShell installers, or the binaries on the GitHub release.
      - This supersedes the tap in #182. To bring Homebrew back: a public tap repository, a `HOMEBREW_TAP_TOKEN` secret, and `homebrew` in both lists with a `tap` (then regenerate `release.yml` with dist, in the container).
+
+## Before tagging 0.2.0 (2026-12-16)
+
+184. **Three small fixes, plus a check of the fail-closed switch.**
+     - **The local app answers the UI's mode probe:**
+       - `GET /api/v1/me` now returns 200 `{"mode":"local"}` in local mode. It used to return 404, which every page load logged as an error in the browser console.
+       - The route lives only in the local router (`crates/server/src/lib.rs` `router()`). The team server's `/api/v1/me` (200 signed in, 401 signed out) is unchanged.
+       - The UI still treats a 404 as local, for older local apps.
+       - An e2e test opens every page from the sign-in link and fails on any console error or failed request. It runs in CI; the container can't download browsers.
+     - **No `helmlock.rb` in releases:** `formula = "helmlock"` in `crates/cli/Cargo.toml` made `dist plan` (0.34.0) list a Homebrew formula even with the homebrew installer off (#183). It's removed, and the plan no longer has the artifact.
+     - **Build provenance:** `github-attestations = true`. The release workflow, regenerated with `dist generate --mode ci`, attests every artifact (`actions/attest`, with `id-token` and `attestations` write on the build jobs only).
+       - `allow-dirty = ["ci"]` makes `dist generate` skip the workflow, so it was regenerated with that line taken out for one run and then put back. The only difference from the committed file was the attestation step.
+     - **Claude Code's `onFailure` is real:**
+       - Claude Code's hooks documentation lists `onFailure` (`"continue"` or `"block"`, v2.1.295 or later) on command hooks. With `"block"`, a `PreToolUse` hook that fails, can't start or times out blocks the tool call.
+       - Without it, a failure is a non-blocking error and the call goes ahead.
+       - It has no effect on background (`async`) hooks; helmlock's `PreToolUse` hook is synchronous.
+       - Older Claude Code versions don't know the field, so they fail open.

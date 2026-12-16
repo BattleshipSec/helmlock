@@ -59,8 +59,8 @@ export function ChainPage({ id }: { id: string }) {
         </header>
         {injected ? (
           <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/5 px-3 py-2 text-sm">
-            Outside content read before this event looks like it tries to instruct the agent (heuristic). Check
-            whether the agent followed it.
+            Outside content read before this event looks like it tries to instruct the agent (heuristic). It's
+            marked &ldquo;Possible injection&rdquo; in the chain below.
           </p>
         ) : null}
         <ol aria-label="Causal chain" className="relative space-y-3 border-l pl-5">

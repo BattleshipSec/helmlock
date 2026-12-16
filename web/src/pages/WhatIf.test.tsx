@@ -19,7 +19,7 @@ describe("what if on a rule's page", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         calls.push({ method: init?.method ?? "GET", url });
-        if (url === "/api/v1/me") return json(404, {});
+        if (url === "/api/v1/me") return json(200, { mode: "local" });
         if (url === "/api/v1/risks/summary")
           return json(200, {
             rules: [{ rule_id: "secret-read.ssh", title: "SSH key read", severity: "high", count: 1, last_ts: 1, owasp_id: null, heuristic: false }],

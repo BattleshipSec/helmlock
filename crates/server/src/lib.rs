@@ -153,6 +153,10 @@ fn ct_eq(a: &str, b: &str) -> bool {
 /// The full application, for serving and for tests.
 pub fn router(state: AppState) -> Router {
     api_routes()
+        // The UI's mode probe: the team server answers this route with the
+        // signed-in account (or 401); the local app says it is local, so the
+        // probe never shows up as an error.
+        .route("/api/v1/me", get(local_mode))
         .route("/auth", get(auth))
         .fallback(get(assets::serve))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -324,6 +328,11 @@ async fn meta() -> Response {
         "api": API_VERSION,
     }))
     .into_response()
+}
+
+/// `GET /api/v1/me` in local mode.
+async fn local_mode() -> Response {
+    axum::Json(json!({ "mode": "local" })).into_response()
 }
 
 async fn api_not_found() -> Response {

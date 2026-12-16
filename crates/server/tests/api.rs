@@ -218,6 +218,11 @@ fn sessions_and_events_api() -> R {
                 .body(Body::empty())
         };
 
+        // The UI's mode probe succeeds in local mode (no 404 in the console).
+        let me = send(&app, call("/api/v1/me".into())?).await?;
+        assert_eq!(me.status(), StatusCode::OK);
+        assert_eq!(body_json(me).await?, serde_json::json!({ "mode": "local" }));
+
         let resp = send(&app, call("/api/v1/sessions".into())?).await?;
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");

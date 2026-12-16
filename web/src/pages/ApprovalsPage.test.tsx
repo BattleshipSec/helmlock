@@ -36,7 +36,7 @@ function fakeServer() {
       const method = init?.method ?? "GET";
       const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, url, headers: new Headers(init?.headers), body });
-      if (url === "/api/v1/me") return json(404, { error: "not found" });
+      if (url === "/api/v1/me") return json(200, { mode: "local" });
       if (url === "/api/v1/approvals") return json(200, { csrf: "tok", approvals: answered ? [] : [REQUEST] });
       if (url === `/api/v1/approvals/${REQUEST.id}` && method === "POST") {
         answered = true;

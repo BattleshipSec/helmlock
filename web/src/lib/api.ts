@@ -507,12 +507,15 @@ export type AppMode = { mode: "local" } | { mode: "team"; me: TeamMe | null };
 
 /**
  * Which server the app is talking to. The local app is only reachable after
- * its sign-in link sets a cookie, and has no `/api/v1/me` (404); a team
- * server answers 200 (signed in) or 401 (not signed in).
+ * its sign-in link sets a cookie, and answers `/api/v1/me` with
+ * `{"mode":"local"}` (older versions: 404); a team server answers 200 with the
+ * account (signed in) or 401 (not signed in).
  */
 export async function fetchMode(): Promise<AppMode> {
   try {
-    return { mode: "team", me: await getJson<TeamMe>("/api/v1/me") };
+    const me = await getJson<TeamMe | { mode: "local" }>("/api/v1/me");
+    if ("mode" in me && me.mode === "local") return { mode: "local" };
+    return { mode: "team", me: me as TeamMe };
   } catch (e) {
     if (e instanceof SignInRequired) return { mode: "team", me: null };
     if (e instanceof NotFound) return { mode: "local" };

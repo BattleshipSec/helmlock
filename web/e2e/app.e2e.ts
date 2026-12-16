@@ -107,3 +107,24 @@ test("new activity appears live without reloading", async ({ page }) => {
   );
   await expect(page.getByText("Appeared live")).toBeVisible({ timeout: 20_000 });
 });
+
+test("no page logs a console error, including on first load", async ({ browser }) => {
+  // A fresh page, watched from the sign-in link on: the mode probe
+  // (`/api/v1/me`) runs on first load and must not log a 404.
+  const page = await browser.newPage();
+  const problems = watchForProblems(page);
+  const failed: string[] = [];
+  page.on("response", (r) => {
+    if (r.status() >= 400) failed.push(`${r.status()} ${r.url()}`);
+  });
+  await page.goto(login());
+  await expect(page.getByRole("heading", { name: "Security overview" })).toBeVisible();
+  for (const path of ["/findings", "/approvals", "/sessions", "/search", "/files", "/tools", "/sessions/sess-normal"]) {
+    await page.goto(`${base()}${path}`);
+    await expect(page.locator("main")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  }
+  await page.close();
+  expect(problems).toEqual([]);
+  expect(failed).toEqual([]);
+});

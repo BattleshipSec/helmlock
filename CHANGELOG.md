@@ -67,6 +67,7 @@ The first public release. 0.1.0 was never published, so 0.2.0 includes everythin
 - References and placeholders (`${VAR}`, `<your-key>`, `os.environ[…]`) and names about a secret (`secret_name`, `password_hash`) are no longer reported as secrets. Existing data is re-redacted once on upgrade, and existing events are classified once.
 
 ### Fixed
+- The local app no longer logs a 404 in the browser console on every page load.
 - `${VAR}` in a command no longer splits it at the braces (this affected every rule).
 - On Windows, every hook call no longer waits about 2 seconds for a file lock.
 - `helmlock policy test --read <path>` and `helmlock search` no longer count as reading the path they ask about.
@@ -75,6 +76,7 @@ The first public release. 0.1.0 was never published, so 0.2.0 includes everythin
 - `Cargo.lock` no longer pins yanked crates.
 
 ### Security
+- Release artifacts carry GitHub build provenance (artifact attestations).
 - Self-protection, always on and enforced during a pause: agents can't read helmlock's data, change the policy, remove or switch off its hooks, replace its binary, or run its state-changing commands, including through `sh -c`, `eval`, encoded PowerShell, `cmd /c`, base64 piped to a shell, and variables assigned on the same command line ([docs/bypass-catalog.md](docs/bypass-catalog.md)).
 - Tool calls that ran without reaching an installed hook, and hooks removed from an agent's settings, are recorded as integrity findings.
 - Pre-tool hooks fail closed once a rule asks or blocks, where the agent allows it; a broken `rules.toml` falls back to the last good policy.
