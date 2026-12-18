@@ -131,13 +131,16 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
+      - name: "Set up pnpm"
+        uses: "pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115"
+        with:
+          "package_json_file": "web/package.json"
       - name: "Set up Node.js"
         uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"
         with:
           "node-version": 24
       - name: "Build the web UI"
         run: |
-          corepack enable pnpm
           pnpm -C web install --frozen-lockfile
           pnpm -C web build
         shell: "bash"

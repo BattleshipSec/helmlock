@@ -1,5 +1,12 @@
 # Steps inserted by cargo-dist into every release build job (dist-workspace.toml
 # `github-build-setup`): the UI in web/dist is embedded into the binary.
+# pnpm comes from pnpm/action-setup with the version pinned in
+# web/package.json, as in CI (corepack run from the repository root fetched
+# the newest pnpm, which refused the pinned one).
+- name: Set up pnpm
+  uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+  with:
+    package_json_file: web/package.json
 - name: Set up Node.js
   uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
   with:
@@ -7,6 +14,5 @@
 - name: Build the web UI
   shell: bash
   run: |
-    corepack enable pnpm
     pnpm -C web install --frozen-lockfile
     pnpm -C web build
