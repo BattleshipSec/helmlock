@@ -358,7 +358,13 @@ impl SessionContext {
                     .first()
                     .map(|(k, _)| format!("a secret ({k})"))
             })
-            .or_else(|| crate::pii::significant(output).map(|s| s.describe()));
+            // Only sensitive numbers: contact details in bulk are everyday
+            // output (`git log` authors, docs, test fixtures).
+            .or_else(|| {
+                crate::pii::significant(output)
+                    .filter(|s| s.sensitive)
+                    .map(|s| s.describe())
+            });
         if let Some(what) = what {
             push_capped(
                 &mut self.private,

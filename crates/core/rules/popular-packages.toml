@@ -8,7 +8,7 @@
 # (docs/MAINTAINER_TODO.md); the dev container's firewall blocks those APIs.
 
 npm = [
-  "react", "react-dom", "next", "vue", "svelte", "angular", "@angular/core", "express", "koa",
+  "react", "react-dom", "preact", "next", "nuxt", "vue", "svelte", "angular", "@angular/core", "express", "koa",
   "fastify", "hapi", "lodash", "underscore", "ramda", "axios", "node-fetch", "got", "superagent",
   "request", "moment", "dayjs", "date-fns", "luxon", "chalk", "commander", "yargs", "minimist",
   "inquirer", "ora", "debug", "dotenv", "cross-env", "rimraf", "mkdirp", "glob", "fs-extra",

@@ -38,10 +38,7 @@ impl PiiKind {
 
     /// One of these alone is sensitive (not just a contact detail).
     pub fn sensitive(self) -> bool {
-        matches!(
-            self,
-            PiiKind::Card | PiiKind::Ssn | PiiKind::Nino | PiiKind::Iban
-        )
+        matches!(self, PiiKind::Card | PiiKind::Ssn | PiiKind::Iban)
     }
 }
 
@@ -214,6 +211,22 @@ pub fn find(text: &str) -> Vec<(PiiKind, String)> {
         {
             continue;
         }
+        // A number glued to what comes before it is part of something else:
+        // a version's build tag (`1.0.0+2013…`), a diff line (`+1734…`).
+        let before = text[..m.start()].chars().next_back();
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+            || (m.as_str().starts_with('+') && before.is_none_or(|c| c == '\n'))
+        {
+            continue;
+        }
+        // North American numbers: area code and exchange start with 2-9.
+        if !m.as_str().starts_with('+') {
+            let nanp = d.strip_prefix('1').filter(|r| r.len() == 10).unwrap_or(&d);
+            let b = nanp.as_bytes();
+            if b.len() != 10 || b[0] < b'2' || b[3] < b'2' {
+                continue;
+            }
+        }
         out.insert((PiiKind::Phone, d));
     }
     out.into_iter().collect()
@@ -327,6 +340,10 @@ mod tests {
             "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
             "npm i @scope/pkg@1.2.3",
             "elapsed 1234567890123 ns",
+            "1.0.0+20130313144700 1.1.0+20140313144700 1.2.0+20150313144700",
+            "+1734480000000\n+1734480000001\n+1734480000002",
+            "100 200 3000, 101 201 3001, 102 202 3002",
+            "id AB123456C",
         ] {
             assert!(significant(t).is_none(), "{t}: {:?}", find(t));
         }

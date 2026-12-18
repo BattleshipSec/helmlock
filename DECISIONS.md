@@ -1265,3 +1265,13 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
        - Without it, a failure is a non-blocking error and the call goes ahead.
        - It has no effect on background (`async`) hooks; helmlock's `PreToolUse` hook is synchronous.
        - Older Claude Code versions don't know the field, so they fail open.
+
+185. **Pre-release review fixes (2026-12-18).** A review of the detection v2 code before the 0.2.0 tag found:
+     - **A crash in `helmlock skills`:** a hostile skill could crash it, because the excerpt was cut at a byte inside a character. Excerpts now cut on characters.
+     - **The trifecta fired on routine work.** "Private data" no longer includes contact details in bulk, because three author emails in `git log` made every later web read plus API call a critical finding. Only sensitive numbers (cards, SSNs, IBANs), secrets and credential files count.
+     - **Phone false positives:** a number glued to the text before it (version build tags, diff lines) isn't a phone number, and North American numbers need an area code and exchange starting with 2–9. Numbers starting a line with `+` are skipped too (diff output), at the cost of missing such lists.
+     - **UK National Insurance numbers** count only in bulk: alone, the format matches ordinary identifiers.
+     - **SQL in JSON-encoded tool inputs:** escaped newlines and tabs are whitespace, so a multi-line `DELETE … WHERE` no longer misfires and a multi-line unscoped `UPDATE … SET` is caught.
+     - **`preact` and `nuxt`** joined the popular-package list (they were flagged as look-alikes of `react` and `next`).
+     - **Symlinked skills:** `helmlock skills` follows symlinks, with a depth limit against link loops.
+     Each has a regression test.

@@ -18,10 +18,10 @@ helmlock records everything your coding agents do (prompts, tool calls, shell co
 - **Highlights risky actions, and can stop them before they run** if you choose: in Claude Code, and in beta in Codex CLI, Cursor, Gemini CLI and Copilot CLI (every rule observes by default; [docs/enforcement.md](docs/enforcement.md)). It covers secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, prompt injection in tool output, persistence (cron, launch agents, services, git hooks), privilege escalation, browser and cloud credential access, reconnaissance, switching off security checks, database writes without WHERE, look-alike packages, the lethal trifecta (private data and untrusted content read, then data sent out), poisoned agent instructions, runaway loops and personal data sent out. Each rule's precision and recall on a synthetic corpus are published in [docs/detection.md](docs/detection.md). Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `helmlock verify` and on the overview.
 - **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, nested subagents, and a filter for actions, reasoning and inputs. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
-- **Imports sessions from Claude Code, OpenAI Codex CLI, Gemini CLI and Cursor** (macOS, Linux, Windows), past and live, and keeps history after an agent deletes old transcripts.
+- **Imports sessions from Claude Code, OpenAI Codex CLI, Gemini CLI and Cursor** (macOS, Linux, Windows), past and live, and keeps history after an agent deletes old transcripts, and replays Copilot CLI sessions from its hooks.
 - **Tool and MCP inventory:** every server and tool the agents used; a tool whose description changes after first use is flagged ([docs/inventory.md](docs/inventory.md)).
 - **Findings, search, files and live updates.** Findings are filterable by severity, rule, control and time window, with plain-language advice on each; the files view shows which files were linked to findings. Events carry OpenTelemetry-compatible trace and span ids.
-- **Export:** a self-contained offline HTML file, Markdown or JSON, all redacted.
+- **Export:** a self-contained offline HTML file, Markdown or JSON, redacted by default.
 - **Redacts secrets** in everything it shows: about 90 kinds of credentials (cloud, AI, payment, code hosting, CI and registries, chat, databases, private keys, JWTs), plus high-entropy values assigned to credential-like names, each with a measured test set ([docs/secrets.md](docs/secrets.md)).
 
 ## How is this different?
@@ -170,7 +170,7 @@ Every built-in rule is tagged with the SOC 2 and OWASP Agentic Top 10 controls i
 
 What comes next is a plan, not a promise; priorities may change. Details: [docs/plan-v1.md](docs/plan-v1.md).
 
-**v0.2: security core and more agents (released 2026-12-13)**
+**v0.2: security core and more agents (released 2026-12-18)**
 - [x] Security overview home screen; causal chains; prompt-injection detection with confidence; secret exposure tracking; MCP and tool inventory.
 - [x] Verified SOC 2 and OWASP Agentic Top 10 control tags on every rule ([docs/controls.md](docs/controls.md)).
 - [x] OpenAI Codex CLI, Gemini CLI and Cursor; an OpenTelemetry receiver for SDK-based agents.
@@ -181,7 +181,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [ ] Redact session titles, project paths and branch names too.
 - [ ] Signed and notarized binaries for macOS and Windows.
 
-**v1.0: self-hostable team server (Phase B, feature-complete, not yet released; see [docs/team-server.md](docs/team-server.md) and the [definition-of-done check](docs/v1-dod.md))**
+**v1.0: self-hostable team server (released as a preview in 0.2.0; see [docs/team-server.md](docs/team-server.md) and the [definition-of-done check](docs/v1-dod.md))**
 - [x] Decisions: Apache-2.0, raw records never sync, visibility rules, the [threat model](docs/threat-model.md).
 - [x] Storage: Postgres (one schema per organization) and S3-compatible blobs, behind the same interfaces as SQLite ([docs/storage.md](docs/storage.md)).
 - [x] `helmlock server`: accounts, organizations, roles, projects, per-user visibility enforced by Postgres, an append-only access log.
@@ -195,9 +195,9 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
 - [x] Slack and signed-webhook alerts; OTLP exports with trace and span ids and control tags.
 
-**Enforcement, approvals and SIEM export (Phase C, feature-complete, not yet released; see [docs/plan-phase-c.md](docs/plan-phase-c.md) and the [definition-of-done check](docs/phase-c-dod.md))**
+**Enforcement, approvals and SIEM export (released in 0.2.0; see [docs/plan-phase-c.md](docs/plan-phase-c.md) and the [definition-of-done check](docs/phase-c-dod.md))**
 - [x] Policy decisions (observe, warn, guide, ask, block) in Claude Code, with receipts in the ledger, fail modes, `pause`, and `policy test` ([docs/enforcement.md](docs/enforcement.md)). Observe stays the default.
-- [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `helmlock install` for all four agents (formats from their docs; confirming against the real agents is in progress).
+- [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `helmlock install` for all five agents (beta outside Claude Code: formats from their docs, not yet confirmed on the real agents).
 - [x] GitHub Copilot CLI (decisions and replay from its hooks), `helmlock uninstall --restore-backup`, a coverage table generated from the code, and `helmlock discover` for agents running without helmlock.
 - [x] Measured hook latency: p99 under 5 ms on the fast path and under 12 ms with every rule blocking (Linux); macOS and Windows measured in CI.
 - [x] Presets (`developer-safe`, `strict`), each listing what it doesn't stop, and a policy simulator that replays your history before you change anything.

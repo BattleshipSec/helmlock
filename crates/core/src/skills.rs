@@ -204,8 +204,8 @@ fn obfuscation(text: &str) -> Vec<Finding> {
                     },
                     excerpt: format!(
                         "{}… ({} characters)",
-                        &word[..word.len().min(40)],
-                        word.len()
+                        word.chars().take(40).collect::<String>(),
+                        word.chars().count()
                     ),
                     line: Some(i + 1),
                 });
@@ -437,6 +437,14 @@ mod tests {
             &format!("echo {blob} | base64 -d"),
         );
         assert!(c.contains(&"obfuscation".to_owned()), "{c:?}");
+    }
+
+    #[test]
+    fn odd_input_doesnt_panic() {
+        // Non-ASCII before a run of escapes: the excerpt cuts on characters.
+        let word = format!("a{}{}", "\u{e9}".repeat(20), "\\x41".repeat(16));
+        let f = scan(&rules(), "/h/.claude/skills/x/SKILL.md", &word);
+        assert!(f.iter().any(|f| f.check == "obfuscation"), "{f:?}");
     }
 
     #[test]

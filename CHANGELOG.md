@@ -4,7 +4,7 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-13
+## [0.2.0] - 2026-12-18
 
 The first public release. 0.1.0 was never published, so 0.2.0 includes everything below.
 
@@ -18,7 +18,7 @@ The first public release. 0.1.0 was never published, so 0.2.0 includes everythin
 - A local web UI on `127.0.0.1`: a security overview as the home screen (risky actions, secret reads, prompt injection, new domains and MCP servers, log integrity), sessions and a replay with tool cards, inline diffs and nested subagents, keyboard navigation and a command palette (Ctrl/Cmd+K), full-text search with filters, findings, a files view, a Tools page, and live updates.
 - Causal chains: from any risky event, "Trace it back" shows the prompt, the outside content read before it (possible prompt injection and its source highlighted) and the reasoning that led to it.
 - Every event carries OpenTelemetry-compatible trace and span ids, a surface (operational, cognitive, contextual), derived context (domains, SQL), a data class (secret, credential store, personal data, source code, config) and an origin (you, a project file, a file outside the project, the web, an MCP server, command output, the agent). All are searchable (`surface:`, `class:`, `origin:`) and the event format has a published JSON Schema.
-- Export of a session as a self-contained offline HTML report (strict CSP, no network), Markdown or JSON, all redacted.
+- Export of a session as a self-contained offline HTML report (strict CSP, no network), Markdown or JSON, redacted by default.
 - A tamper-evident ledger: a hash chain over every ingested record, Ed25519-signed checkpoints, and `helmlock verify`.
 
 **Detection**

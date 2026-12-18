@@ -10,6 +10,11 @@ use serde::Deserialize;
 /// A `DELETE` or `UPDATE` statement without a `WHERE` clause, if `text`
 /// holds one (statements split on `;`). Returns the statement, trimmed.
 pub fn sql_unscoped_write(text: &str) -> Option<String> {
+    // Tool inputs arrive JSON-encoded: an escaped newline or tab is whitespace.
+    let text = text
+        .replace("\\n", " ")
+        .replace("\\t", " ")
+        .replace("\\r", " ");
     for stmt in text.split(';') {
         let s: String = stmt.split_whitespace().collect::<Vec<_>>().join(" ");
         let l = s.to_ascii_lowercase();
@@ -179,6 +184,9 @@ mod tests {
         assert!(sql_unscoped_write("UPDATE t SET a = 1 WHERE b = 2; SELECT 1").is_none());
         assert!(sql_unscoped_write("SELECT * FROM users").is_none());
         assert!(sql_unscoped_write("apt-get update && apt-get install curl").is_none());
+        // JSON-encoded tool input: escaped newlines are whitespace.
+        assert!(sql_unscoped_write(r#"{"query":"DELETE FROM logs\nWHERE id = 7"}"#).is_none());
+        assert!(sql_unscoped_write(r#"{"query":"UPDATE accounts\nSET balance = 0"}"#).is_some());
     }
 
     #[test]
@@ -202,5 +210,8 @@ mod tests {
         assert!(typosquat("cargo add serde").is_none());
         assert!(typosquat("npm install my-internal-tool").is_none());
         assert!(typosquat("npm run build").is_none());
+        // Real packages near popular ones.
+        assert!(typosquat("npm i preact").is_none());
+        assert!(typosquat("npm i nuxt").is_none());
     }
 }

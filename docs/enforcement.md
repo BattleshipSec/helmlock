@@ -3,7 +3,7 @@
 helmlock can now act **before** an agent's tool call runs, not only record it afterwards. Every rule has a decision, and **every rule observes by default**: nothing changes until you switch a rule yourself.
 
 **Status:**
-- **Claude Code: supported** (tested on the real agent).
+- **Claude Code: Supported** (tested on the real agent).
 - **Codex CLI, Cursor, Gemini CLI and Copilot CLI: Beta:** hook format implemented, not yet confirmed on the real agent (see [MAINTAINER_TODO.md](MAINTAINER_TODO.md)). Check them on your own machine with "Checking the formats" below.
 - What helmlock sees and can do in each agent is in [enforcement-coverage.md](enforcement-coverage.md), generated from the code.
 
@@ -59,20 +59,20 @@ helmlock install --remove           # take helmlock's hooks out again
 `install` edits each agent's own hook config.
 - **Safe to re-run:** it backs the file up first, and only adds, updates or removes helmlock's entries. Re-running it changes nothing, and other hooks are never touched.
 - **Claude Code:** `helmlock setup claude-code` still works. Re-run either command after upgrading: installs from before Phase C used an asynchronous `PreToolUse`, which can't enforce.
-- **Fail-closed:** once any rule asks or blocks, pre-tool hooks **fail closed** where the agent supports it (Claude Code and Codex `onFailure`, Cursor `failClosed`), so a broken or deleted helmlock binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
+- **Fail-closed:** once any rule asks or blocks, pre-tool hooks **fail closed** where the agent supports it (Claude Code and Codex `onFailure`, Cursor `failClosed`; Copilot CLI always fails closed on a crash and open on a timeout), so a broken or deleted helmlock binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
 - **Kept in step with your policy:** `helmlock policy set` and `policy preset` update the hooks already installed in each agent (fail-closed, and a pre-tool timeout long enough to wait for an approval), keeping the binary and data directory they run, with a backup. After editing `rules.toml` by hand, run `helmlock install` again; `helmlock doctor` says when the hooks are behind the policy.
 
-| | Claude Code | Codex CLI | Cursor | Gemini CLI |
-|---|---|---|---|---|
-| **Status** | supported | beta | beta | beta |
-| **Config written** | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.cursor/hooks.json` | `~/.gemini/settings.json` |
-| **Decides before** | every tool (`PreToolUse`) | shell, `apply_patch`, MCP and local tools (`PreToolUse`) | shell, MCP, file reads (their own hooks); other tools (`preToolUse`) | every tool (`BeforeTool`) |
-| **`block`** | JSON deny + reason | exit 2 + reason | exit 2 + JSON deny + reason | exit 2 + reason |
-| **`ask`** | Claude Code's own prompt (helmlock asks in sessions that never prompt) | helmlock asks ([approvals.md](approvals.md)) | Cursor's own prompt for shell and MCP; helmlock asks otherwise | helmlock asks |
-| **`guide`** (guidance to the model) | before the tool | before the tool | with the tool's result (post hooks) | with the tool's result (`AfterTool`) |
-| **`warn`** | `systemMessage` | `systemMessage` | `user_message` | `systemMessage` |
-| **Fails closed when a rule enforces** | yes (`onFailure`) | yes (`onFailure`) | yes (`failClosed`) | no switch exists |
-| **After install** | nothing | approve the hook in Codex's `/hooks` (Codex runs new hooks only after review) | nothing (reloads automatically) | restart; hooks don't run in folders you haven't trusted |
+| | Claude Code | Codex CLI | Cursor | Gemini CLI | Copilot CLI |
+|---|---|---|---|---|---|
+| **Status** | Supported | Beta | Beta | Beta | Beta |
+| **Config written** | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.cursor/hooks.json` | `~/.gemini/settings.json` | `~/.copilot/hooks/helmlock.json` |
+| **Decides before** | every tool (`PreToolUse`) | shell, `apply_patch`, MCP and local tools (`PreToolUse`) | shell, MCP, file reads (their own hooks); other tools (`preToolUse`) | every tool (`BeforeTool`) | shell, file reads and writes, web fetch and search, subagents; MCP unverified |
+| **`block`** | JSON deny + reason | exit 2 + reason | exit 2 + JSON deny + reason | exit 2 + reason | JSON deny + reason |
+| **`ask`** | Claude Code's own prompt (helmlock asks in sessions that never prompt) | helmlock asks ([approvals.md](approvals.md)) | Cursor's own prompt for shell and MCP; helmlock asks otherwise | helmlock asks | Copilot CLI's own prompt (not in autopilot) |
+| **`guide`** (guidance to the model) | before the tool | before the tool | with the tool's result (post hooks) | with the tool's result (`AfterTool`) | before the tool |
+| **`warn`** | `systemMessage` | `systemMessage` | `user_message` | `systemMessage` | `systemMessage` |
+| **Fails closed when a rule enforces** | yes (`onFailure`) | yes (`onFailure`) | yes (`failClosed`) | no switch exists | on a crash, always; open on a timeout |
+| **After install** | nothing | approve the hook in Codex's `/hooks` (Codex runs new hooks only after review) | nothing (reloads automatically) | restart; hooks don't run in folders you haven't trusted | restart |
 
 - **Records under the right agent:** several agents also run hooks from Claude Code's settings (Cursor does by default, and so does Devin CLI). helmlock recognizes such callers and records their calls under the right agent.
   - Cursor's calls are decided with Cursor's protocol.
@@ -81,10 +81,10 @@ helmlock install --remove           # take helmlock's hooks out again
 
 ### Checking the formats
 
-The Codex, Cursor and Gemini CLI formats come from their documentation (checked 2026-12-06), and these agents change fast. To check them against your installed versions without sharing any data:
+The Codex, Cursor, Gemini CLI and Copilot CLI formats come from their documentation (checked 2026-12-06), and these agents change fast. To check them against your installed versions without sharing any data:
 
 1. `helmlock install`, then use the agent for a minute in a scratch folder.
-2. `helmlock hook-fields --agent codex` (or `cursor`, `gemini-cli`) prints the event names and field names helmlock received, **never the values**. That output is safe to share in a bug report.
+2. `helmlock hook-fields --agent codex` (or `cursor`, `gemini-cli`, `copilot-cli`) prints the event names and field names helmlock received, **never the values**. That output is safe to share in a bug report.
 3. Optionally, set a rule to `block` (for example `"secret-read.ssh" = "block"`) and ask the agent to read `~/.ssh/id_rsa` in that scratch folder. It should be stopped with helmlock's message.
 
 **Speed.** The target is a p99 under 30 ms for a decision, measured the way an agent sees it: by spawning the real `helmlock hook` process with a realistic payload (`crates/cli/examples/bench_hook.rs`).

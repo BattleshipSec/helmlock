@@ -25,7 +25,18 @@ struct Scanned {
     findings: Vec<Finding>,
 }
 
+/// Directory depth followed; symlinks are followed (skills and plugins are
+/// often linked in), and the limit stops a link loop.
+const MAX_DEPTH: usize = 12;
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    walk_depth(dir, out, 0);
+}
+
+fn walk_depth(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -33,14 +44,17 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         if out.len() >= MAX_FILES {
             return;
         }
-        let Ok(ft) = e.file_type() else { continue };
         let p = e.path();
+        // `metadata` follows symlinks (`DirEntry::file_type` doesn't).
+        let Ok(ft) = std::fs::metadata(&p).map(|m| m.file_type()) else {
+            continue;
+        };
         if ft.is_dir() {
             let name = e.file_name();
             if name == "node_modules" || name == ".git" {
                 continue;
             }
-            walk(&p, out);
+            walk_depth(&p, out, depth + 1);
         } else if ft.is_file() && skills::scannable(&p.to_string_lossy()) {
             out.push(p);
         }
