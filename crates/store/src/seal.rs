@@ -346,6 +346,8 @@ pub(crate) fn backfill(conn: &Connection) -> Result<u64, Error> {
 #[derive(Debug, Default)]
 pub(crate) struct Seals {
     latest: BTreeMap<(&'static str, String), (String, u64, bool)>,
+    /// The session of each row's latest seal, where it has one.
+    sessions: BTreeMap<(&'static str, String), String>,
 }
 
 impl Seals {
@@ -356,6 +358,12 @@ impl Seals {
             return;
         }
         if let Some((kind, key)) = Kind::parse_origin(&record.origin) {
+            match &record.session {
+                Some(s) => self
+                    .sessions
+                    .insert((kind.name(), key.to_owned()), s.clone()),
+                None => self.sessions.remove(&(kind.name(), key.to_owned())),
+            };
             self.latest.insert(
                 (kind.name(), key.to_owned()),
                 (record.raw.clone(), record.seq, backfill),
@@ -369,11 +377,19 @@ impl Seals {
 pub(crate) struct Checked {
     pub rows: u64,
     pub backfilled: u64,
+    /// Rows deleted with a session a signed deletion record names.
+    pub pruned: u64,
     pub problem: Option<crate::ledger::Problem>,
 }
 
-/// Compare every sealed table with the latest seals in the chain.
-pub(crate) fn check(db: &dyn Db, seals: &Seals) -> Result<Checked, Error> {
+/// Compare every sealed table with the latest seals in the chain. A row
+/// that is gone is pruned, not tampering, when its latest seal names a
+/// session that a later signed deletion record (`forgotten`) covers.
+pub(crate) fn check(
+    db: &dyn Db,
+    seals: &Seals,
+    forgotten: &crate::ledger::Forgotten,
+) -> Result<Checked, Error> {
     use crate::ledger::Problem;
     let mut out = Checked::default();
     for kind in Kind::ALL {
@@ -400,6 +416,17 @@ pub(crate) fn check(db: &dyn Db, seals: &Seals) -> Result<Checked, Error> {
                         "isn't in the ledger (added outside helmlock)",
                     ));
                     return Ok(out);
+                }
+                Some((sealed, seq, _))
+                    if *sealed != hash
+                        && empty
+                        && seals
+                            .sessions
+                            .get(&(kind.name(), key.clone()))
+                            .and_then(|s| forgotten.get(s))
+                            .is_some_and(|at| at > seq) =>
+                {
+                    out.pruned += 1;
                 }
                 Some((sealed, seq, _)) if *sealed != hash => {
                     // Nothing in a local store deletes events, so findings

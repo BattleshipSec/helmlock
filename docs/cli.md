@@ -13,6 +13,8 @@
 | `doctor` | Diagnose setup problems, including each agent's hooks (`--fix` reinstalls missing or outdated ones). |
 | `demo` | Six synthetic sessions in a throwaway temp folder. Your data is never touched. |
 | `purge [--yes]` | Delete helmlock's own data after a typed confirmation. |
+| `forget --session ID [--yes]` / `forget --project PATH [--yes]` | Delete one session, or every session recorded in a project directory, from helmlock's data, after a confirmation. `verify` keeps passing: the ledger records a signed note of the deletion ([docs/privacy.md](privacy.md#deleting-data)). |
+| `retention [--days N \| --off]` | Show or set how long sessions are kept (`[retention] keep_days` in `config.toml` in the data directory). `helmlock up` deletes older sessions when it starts and daily; setting it applies it right away. |
 | `policy test '<command>'` | Show what your policy would decide for an action (also `--read PATH`, `--url URL`), without running it ([docs/enforcement.md](enforcement.md)). |
 | `policy simulate [--preset X] [--set rule=decision]` | Replay your recorded history through a candidate policy: what each rule would have done ([docs/enforcement.md](enforcement.md)). |
 | `policy preset [NAME]` / `policy set RULE DECISION` | Switch to a preset (`observe-everything`, `developer-safe`, `strict`) or set one rule, after showing the simulation. Hooks already installed in your agents are updated to match (fail-closed, and time to wait for approvals). |

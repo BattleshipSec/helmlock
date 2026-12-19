@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:helmlock.dev)",
+      "WebFetch(domain:docs.litellm.ai)"
+    ]
+  }
+}

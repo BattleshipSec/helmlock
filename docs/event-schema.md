@@ -137,6 +137,19 @@ Deduplication merges into the mutable `events` table. The **ledger** is a separa
   - Records after the latest checkpoint can be deleted undetected until the next checkpoint. `verify` reports how many are uncovered.
   - Checkpoints are rows like any other, and deleting one needs no key: deleting the newest checkpoints, the records only they cover and the rows those records sealed rolls the store back to an earlier checkpoint, and a local `verify` can't tell. The team server, which anchors each device's checkpoints ([team-policy.md](team-policy.md)), or an evidence bundle exported earlier can.
 
+### Deliberate deletions
+
+`helmlock forget` and local retention ([privacy.md](privacy.md#deleting-data)) delete sessions without breaking verification. The ledger rows stay (they hold hashes and ids); the sessions' rows and the blobs only they referenced go, and one record is chained per deletion:
+
+- **Record:** `source` `forget`, `origin` `forget/user` or `forget/retention`, `session` null (so a later deletion never takes it along), `raw` = SHA-256 of its statement, stored as a blob.
+- **Statement** (canonical JSON; `Forgetting` in `crates/core/src/ledger.rs`): `{v, chain_id, reason, sessions[], records, blobs, time, key_id, sig}`. `sig` is an Ed25519 signature with the checkpoint key over the canonical JSON of the other fields. A checkpoint is signed right after it.
+- **`verify`** first checks every deletion record (statement present and unaltered, signature valid, same chain), then while walking the chain treats as **pruned**:
+  - a missing blob of a record whose `session` a deletion names, when the deletion comes later in the chain;
+  - a sealed row that is gone, when its latest seal names such a session and comes before the deletion.
+  It reports the deletions, the forgotten sessions and the pruned blobs and rows. Anything else missing (another session's content, a row deleted by hand, a deletion record with a bad signature) still fails.
+- **Limits:** the signature uses the same local key as checkpoints, so this has the same limits; the deletion record names the session ids it covers, and the remaining ledger rows keep their source file names.
+- **Not imported again:** sessions forgotten by the user are listed in `forgotten_sessions` (schema 16) and the importer skips their records. Retention doesn't list them that way, so a session active again is recorded.
+
 ## Risk tags and redaction
 
 - **Risk tags** (`risk_tags`, and `risks` in the API) are computed by the rules engine (`crates/core/src/risk.rs`, rules in `crates/core/rules/default.toml` plus an optional `rules.toml` in the data directory). They are computed at write time, and again for all events whenever the effective rules change. `events.risk_max` and `sessions.risk_max`/`risk_counts` summarize them. Tags never block anything.
