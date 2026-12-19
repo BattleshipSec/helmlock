@@ -45,7 +45,8 @@ function Routes({ team }: { team: TeamMe | null }) {
   if (path === "/") return <OverviewPage />;
   if (path === "/sessions") return <SessionsPage />;
   if (path === "/search") return <SearchPage />;
-  if (path === "/findings") return <FindingsPage />;
+  // The policy simulator is local only (the team server answers 404).
+  if (path === "/findings") return <FindingsPage simulate={!team} />;
   if (path === "/files") return <FilesPage />;
   if (path === "/tools") return <ToolsPage />;
   if (!team && path === "/approvals") return <ApprovalsPage />;
