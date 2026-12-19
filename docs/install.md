@@ -1,6 +1,6 @@
 # Installing helmlock
 
-The [README](../README.md#quickstart) lists the quick ways in. This page has the details.
+The [README](../README.md#install) lists the quick ways in. This page has the details.
 
 ## Released binaries
 

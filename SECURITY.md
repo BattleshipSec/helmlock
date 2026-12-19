@@ -45,4 +45,4 @@ Out of scope (documented limitations, not vulnerabilities):
 - **Strict web security:** a per-launch sign-in token exchanged for an `HttpOnly; SameSite=Strict` cookie, an exact `Host` allowlist, `Origin` and `Sec-Fetch-Site` checks, a strict Content-Security-Policy, and no raw HTML rendering anywhere.
 - **Self-contained HTML exports** with a hash-based CSP and no network access.
 
-More detail: [README](README.md#privacy-what-is-stored-and-where), [docs/api.md](docs/api.md) and [DECISIONS.md](DECISIONS.md).
+More detail: [docs/privacy.md](docs/privacy.md), [docs/api.md](docs/api.md) and [DECISIONS.md](DECISIONS.md).
