@@ -26,7 +26,7 @@
 
 ```bash
 npm install -g helmlock
-helmlock
+helmlock demo
 ```
 
 ## What is helmlock?
@@ -35,7 +35,7 @@ helmlock is a local flight recorder for AI coding agents. It records every promp
 
 It works alongside a sandbox: the sandbox limits what an agent can do, helmlock shows what it did, and can stop the actions you choose before they run. No account, no telemetry; nothing leaves your machine.
 
-> **0.2.0 is out.** [Release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.2.0)
+> **0.3.0 is out.** [Release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.3.0)
 
 <!-- Demo GIF: put the file at docs/assets/demo.gif, then replace this comment with:
 <p align="center"><img src="docs/assets/demo.gif" alt="helmlock demo: the security overview, then the replay of a risky session" width="900"></p>
@@ -131,14 +131,16 @@ Details per agent: [agents](docs/agents.md), [coverage](docs/enforcement-coverag
 ## Get started
 
 ```bash
-npm install -g helmlock                                   # npm
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.sh | sh   # macOS, Linux
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.ps1 | iex"   # Windows
+npm install -g helmlock
+helmlock demo    # try it on synthetic sessions, without your data
+helmlock         # then: import your agents' sessions, open the UI, keep recording
 ```
 
+Or install with the shell or PowerShell installer instead of npm:
+
 ```bash
-helmlock         # import your agents' sessions, open the UI, keep recording
-helmlock demo    # or try it first on synthetic sessions, without your data
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.sh | sh   # macOS, Linux
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.ps1 | iex"   # Windows
 ```
 
 npm needs install scripts enabled (pnpm 10 users: use the shell installer). Dev container, building from source and verifying a download: [docs/install.md](docs/install.md).

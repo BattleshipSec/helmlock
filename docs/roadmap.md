@@ -3,6 +3,14 @@
 
 What comes next is a plan, not a promise; priorities may change.
 
+**v0.3: credibility, first run and data control (released 2026-12-19)**
+- [x] A first run opens the UI right away and imports history in the background, newest first, with a progress banner.
+- [x] Delete sessions or projects (`helmlock forget`), local retention (`helmlock retention`), disk use in `helmlock doctor`.
+- [x] Findings in signed evidence bundles, `--expect-key` for verifiers, ledger seals for findings, decisions and approvals.
+- [x] Rules see through wrappers (`bash -c`, `eval`, decoded payloads); "the agent followed it" for prompt injection; 81 built-in rules, each measured.
+- [x] The skills scanner reads hook configurations and command-like prose; uploads of secret files count as secret reads.
+- [x] Self-protection reads commands the way the shell runs them (fewer false positives, three gaps closed).
+
 **v0.2: security core and more agents (released 2026-12-19)**
 - [x] Security overview home screen; causal chains; prompt-injection detection with confidence; secret exposure tracking; MCP and tool inventory.
 - [x] Verified SOC 2 and OWASP Agentic Top 10 control tags on every rule ([docs/controls.md](controls.md)).

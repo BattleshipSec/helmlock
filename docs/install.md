@@ -4,18 +4,28 @@ The [README](../README.md#install) lists the quick ways in. This page has the de
 
 ## Released binaries
 
-- **npm:** `npx helmlock@latest demo` (or `npm install -g helmlock`). The npm package downloads the binary for your platform in an install script, so npm install scripts must be enabled. pnpm 10 blocks dependency install scripts by default: use the shell installer instead.
-- **macOS and Linux:**
+The main way in is npm:
+
+```bash
+npm install -g helmlock
+helmlock demo
+```
+
+The npm package downloads the binary for your platform in an install script, so npm install scripts must be enabled. pnpm 10 blocks dependency install scripts by default: use the shell installer instead. `npx helmlock@latest demo` works without a global install.
+
+Alternatives:
+
+- **macOS and Linux (shell installer):**
   ```bash
   curl --proto '=https' --tlsv1.2 -LsSf https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.sh | sh
   ```
-- **Windows (PowerShell):**
+- **Windows (PowerShell installer):**
   ```powershell
   powershell -ExecutionPolicy Bypass -c "irm https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.ps1 | iex"
   ```
 - The binaries are unsigned for now, so macOS Gatekeeper and Windows SmartScreen may warn the first time.
 
-Then run `helmlock demo` (synthetic data, a throwaway folder) or `helmlock` (your real sessions).
+After an installer, run `helmlock demo` (synthetic data, a throwaway folder) or `helmlock` (your real sessions).
 
 ## Verify a download
 

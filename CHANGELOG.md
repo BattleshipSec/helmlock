@@ -4,6 +4,8 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Upgrade notes
 - **S3 sinks:** the `endpoint` is now checked like every other sink URL. An endpoint on a private address (a local MinIO, for example) needs `allow_private = true` in that sink, or `sinks.toml` is refused and no sink delivers until it's fixed. Sentinel's `token_url` is checked the same way.
 - **Team projects:** sessions now record their git repository (the `origin` remote, without credentials, port or query), so team projects can match them. Repository names appear in local data, exports and team sync. Sessions imported earlier get it when they next change.
