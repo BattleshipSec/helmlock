@@ -57,7 +57,8 @@ It checks that:
 - `managed.toml` parses and pins a key;
 - the managed policy copy verifies;
 - every agent's managed file has helmlock's hooks;
-- on Linux and macOS, every file and every directory above it is owned by root and not writable by group or others (a sticky world-writable directory such as `/tmp` is allowed).
+- the binary the hooks run exists;
+- on Linux and macOS, every one of these files (the binary too) and every directory above it is owned by root and not writable by group or others (a sticky world-writable directory such as `/tmp` is allowed).
 
 It exits non-zero on any problem, so an MDM reports it.
 

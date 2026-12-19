@@ -357,9 +357,9 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     }
     if !a.remove && !a.dry_run {
         println!(
-            "Managed install done. Check it with `helmlock doctor --managed`{}.",
+            "Managed install done. Check it with `helmlock {}doctor --managed`.",
             if root.is_some() {
-                format!(" --managed-dir \"{}\"", dir.display())
+                format!("--managed-dir \"{}\" ", dir.display())
             } else {
                 String::new()
             }
@@ -484,6 +484,17 @@ pub fn check() -> Vec<Finding> {
         paths.push(policy_path);
     }
     let staged_root = staged_root(&dir);
+    // The binary every hook command runs: replacing it bypasses all of it.
+    let bin = reroot(staged_root.as_deref(), &binary_path());
+    if bin.is_file() {
+        push(true, format!("the hooks' binary {} exists", bin.display()));
+        paths.push(bin);
+    } else {
+        push(
+            false,
+            format!("the hooks' binary {} is missing", bin.display()),
+        );
+    }
     for t in Target::ALL {
         let p = reroot(staged_root.as_deref(), &agent_file(t));
         match std::fs::read_to_string(&p) {
