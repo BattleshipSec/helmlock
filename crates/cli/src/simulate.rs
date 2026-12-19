@@ -201,6 +201,9 @@ pub fn set_cmd(rule: &str, decision: &str) -> anyhow::Result<ExitCode> {
     let checked =
         helmlock_store::canary::with_canaries(dir.root(), Some(src.clone())).unwrap_or_default();
     RuleSet::load(Some(&checked)).map_err(|e| anyhow::anyhow!("not changed: {e}"))?;
+    // What the change would have done, as `policy preset` shows it.
+    print_simulation(&run_simulation(&src, Some(30))?);
+    println!();
     write_rules(&dir, &src)?;
     println!(
         "{rule} is now `{decision}` in {}.",
