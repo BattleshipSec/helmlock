@@ -8,6 +8,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Nightly: the full end-to-end suite, including the slow tests listed in
+    # tests/e2e/nightly.txt.
+    - cron: "0 4 * * *"
 
 permissions:
   contents: read
@@ -121,10 +125,6 @@ jobs:
         run: |
           cargo build -p helmlock --locked
           bash scripts/check-doc-commands.sh target/debug/helmlock
-      - name: End-to-end tests (tests/e2e)
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: HELMLOCK_BIN=target/debug/helmlock bash tests/e2e/run-all.sh
       - name: Native install path (cargo install + run)
         shell: bash
         run: |
@@ -229,6 +229,67 @@ jobs:
         run: |
           cargo build -p helmlock --locked
           HELMLOCK_BIN=target/debug/helmlock bash tests/e2e/run-all.sh team-
+
+  e2e-build:
+    name: End-to-end binaries
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build helmlock and helmlock-verify
+        run: cargo build -p helmlock -p helmlock-verify --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-bins
+          path: |
+            target/debug/helmlock
+            target/debug/helmlock-verify
+          retention-days: 3
+
+  e2e-cli:
+    name: End-to-end (${{ matrix.area }})
+    needs: e2e-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [smoke, import, enforce, detect, evidence, protect, siem]
+    env:
+      E2E_NIGHTLY: ${{ github.event_name == 'schedule' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-bins
+          path: e2e-bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name == 'schedule'
+        with:
+          name: web-dist
+          path: web/dist
+      # The nightly-only tests build release binaries of their own.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        if: github.event_name == 'schedule'
+        with:
+          toolchain: stable
+      - name: Run the ${{ matrix.area }} tests
+        shell: bash
+        run: |
+          chmod +x e2e-bin/helmlock e2e-bin/helmlock-verify
+          HELMLOCK_BIN=e2e-bin/helmlock HELMLOCK_VERIFY_BIN=$PWD/e2e-bin/helmlock-verify \
+            bash tests/e2e/run-all.sh "${{ matrix.area }}-"
 
   docker:
     name: Docker image (build, compose end to end, scan)

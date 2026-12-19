@@ -1,0 +1,5 @@
+# End-to-end tests that only run in the nightly CI run (E2E_NIGHTLY=1): they
+# catch slow regressions, not everyday breakage. One test name per line.
+siem-perf-5000
+siem-hook-latency
+protect-gaps
