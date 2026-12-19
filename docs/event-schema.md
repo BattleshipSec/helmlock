@@ -135,6 +135,7 @@ Deduplication merges into the mutable `events` table. The **ledger** is a separa
 - **Limits, stated plainly:**
   - The signing key is on the same machine. Someone with full control of it can rewrite the chain and re-sign it, so local checkpoints detect accidental or partial tampering, not a determined local attacker. External witnesses (`witnesses[]`: timestamping authorities, transparency logs) are the planned answer.
   - Records after the latest checkpoint can be deleted undetected until the next checkpoint. `verify` reports how many are uncovered.
+  - Checkpoints are rows like any other, and deleting one needs no key: deleting the newest checkpoints, the records only they cover and the rows those records sealed rolls the store back to an earlier checkpoint, and a local `verify` can't tell. The team server, which anchors each device's checkpoints ([team-policy.md](team-policy.md)), or an evidence bundle exported earlier can.
 
 ## Risk tags and redaction
 

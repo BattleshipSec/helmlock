@@ -271,3 +271,37 @@ exec(sys.argv[2])
 json.dump(d, open(p, "w"), indent=2)
 PY
 }
+
+# Copy the data directory, tamper with the copy's database the way an
+# editor outside helmlock would (triggers dropped first: they guard against
+# accidents, not people), and run `helmlock verify` on it.
+# pt_tamper NAME SQL  (out, rc from verify)
+pt_tamper() {
+    local copy="$E2E_TMP/cases/$1"
+    rm -rf "$copy"
+    mkdir -p "$E2E_TMP/cases"
+    cp -a "$HELMLOCK_DATA_DIR" "$copy"
+    python3 - "$copy/helmlock.db" "$2" <<'PY' || fail "$1: the tamper SQL failed"
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("DROP TRIGGER IF EXISTS ledger_no_update")
+c.execute("DROP TRIGGER IF EXISTS ledger_no_delete")
+c.executescript(sys.argv[2])
+c.commit()
+c.close()
+PY
+    out="$(HELMLOCK_DATA_DIR="$copy" "$HELMLOCK_BIN" verify 2>&1)"
+    rc=$?
+}
+
+# expect_tampered NAME SQL MESSAGE... : verify fails and says each MESSAGE.
+expect_tampered() {
+    local name="$1" sql="$2" m
+    shift 2
+    pt_tamper "$name" "$sql"
+    [[ -n "${PT_VERBOSE:-}" ]] && printf '  %s -> %s\n' "$name" "$(printf '%s\n' "$out" | grep -v '^Note' | tail -2 | tr '\n' ' ')"
+    [[ "$rc" != 0 ]] || { fail "$name: verify should fail, got: ${out:0:400}"; return; }
+    for m in "$@"; do
+        [[ "$out" == *"$m"* ]] || fail "$name: expected '$m' in: ${out:0:400}"
+    done
+}

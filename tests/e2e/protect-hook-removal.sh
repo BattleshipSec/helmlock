@@ -88,6 +88,19 @@ pt_json_edit "$S" 'del d["disableAllHooks"]'
 wait_for '[[ "$(pt_integrity_kinds | grep -o hook_restored | wc -l)" == 2 ]]' 20 || fail "removing the switch-off should record hook_restored"
 kill "$PT_UP_PID" 2>/dev/null; wait "$PT_UP_PID" 2>/dev/null
 
+# Catalog row "Kill helmlock up (the watcher)": missed while it's down,
+# but doctor still sees it, and the next `up` records it at once.
+pt_json_edit "$S" 'del d["hooks"]["PreToolUse"]'
+sleep 6
+[[ "$(pt_integrity_kinds | grep -o hook_removed | wc -l)" == 2 ]] || fail "nothing records a removal while up is down"
+hl doctor
+expect_rc 1 "doctor while up is down"
+pt_up || { e2e_done; exit; }
+wait_for '[[ "$(pt_integrity_kinds | grep -o hook_removed | wc -l)" == 3 ]]' 20 || fail "the next up records the removal"
+hl doctor --fix
+wait_for '[[ "$(pt_integrity_kinds | grep -o hook_restored | wc -l)" == 3 ]]' 20 || fail "the repair is recorded"
+kill "$PT_UP_PID" 2>/dev/null; wait "$PT_UP_PID" 2>/dev/null
+
 # The events are chained in the ledger and kept in integrity_events.
 hl import
 kinds="$(pt_sql "select group_concat(kind, ' ') from (select kind from integrity_events order by rowid)")"
