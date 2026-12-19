@@ -103,7 +103,8 @@ expect_hrc() { [[ "$hrc" == "$1" ]] || fail "${3:-}: expected hook exit $1, got 
 # Assert the hook's reply matches what <agent> expects for <decision>
 # (allow, warn, guide, ask, block), per docs/enforcement.md.
 expect_verdict() {
-    local agent="$1" want="$2" what="$agent/$2: ${3:-}"
+    local agent="$1" want="$2"
+    local what="$1/$2: ${3:-}"
     case "$agent:$want" in
         *:allow)
             expect_hrc 0 "" "$what"
