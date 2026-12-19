@@ -20,7 +20,7 @@ helmlock server policy key  --org acme                    # the key laptops pin,
 ## On each computer
 
 - **`helmlock login` pins the policy key** in `team.json` and prints its fingerprint. Compare it with `helmlock server policy key` on the server, out of band.
-- **Every sync fetches the current policy** and checks it against the pinned key and the organization the computer logged in to. A good one is cached as `org-policy.json` in the data directory. An older version never replaces a newer one.
+- **Every sync fetches the current policy** and checks it against the pinned key and the organization the computer logged in to. A good one is cached as `org-policy.json` in the data directory. An older version never replaces a newer one: sync warns and records an `org_policy_rollback` integrity event.
 - **A policy that doesn't verify is never used.**
   - If the server sends one, sync fails and records an `org_policy_invalid` integrity event; the cached version stays in force.
   - If the cached file is edited on disk, the hook ignores it and records the same event; the next sync replaces it.

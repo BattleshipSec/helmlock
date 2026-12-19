@@ -186,8 +186,34 @@ fn fetch_policy(agent: &ureq::Agent, saved: &Saved) -> anyhow::Result<Option<u64
     let doc: Option<helmlock_core::org_policy::OrgPolicy> = serde_json::from_value(v).ok();
     match doc {
         Some(doc) if doc.org == saved.org && doc.verify(&saved.policy_key) => {
-            helmlock_store::org::save(&root, &doc)?;
-            Ok(Some(doc.version))
+            if helmlock_store::org::save(&root, &doc)? {
+                return Ok(Some(doc.version));
+            }
+            // An older (replayed or rolled-back) version never replaces the
+            // one in force; say so rather than pass it over silently.
+            let current = helmlock_store::org::load(&root)
+                .ok()
+                .flatten()
+                .map(|c| c.version);
+            if let Some(cur) = current
+                && cur > doc.version
+            {
+                eprintln!(
+                    "warning: the team server sent policy version {} but version {cur} is in force here; keeping version {cur}",
+                    doc.version
+                );
+                let _ = helmlock_hooks::record_integrity(
+                    &root,
+                    "org_policy_rollback",
+                    None,
+                    format!(
+                        "the team server sent policy version {} after version {cur}; the newer one stays in force",
+                        doc.version
+                    ),
+                    now,
+                );
+            }
+            Ok(current.or(Some(doc.version)))
         }
         _ => {
             let _ = helmlock_hooks::record_integrity(
