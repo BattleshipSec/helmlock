@@ -85,7 +85,8 @@ team_server_start() {
         "$HELMLOCK_BIN" server run --listen "127.0.0.1:$port" --public-url "$TEAM_URL" "$@" \
         >"$E2E_TMP/server.log" 2>&1 &
     TEAM_PID=$!
-    if ! wait_for "curl -fsS '$TEAM_URL/api/v1/meta'" 30; then
+    # Any answer will do (the API needs a sign-in in team mode).
+    if ! wait_for "[[ \$(curl -s -o /dev/null -w '%{http_code}' '$TEAM_URL/api/v1/meta') != 000 ]]" 30; then
         echo "e2e: the team server didn't start:" >&2
         cat "$E2E_TMP/server.log" >&2
         exit 2
@@ -154,31 +155,37 @@ laptop() {
 }
 laptop_data() { echo "$E2E_TMP/laptops/$1/data"; }
 
-# team_login LAPTOP USER: `helmlock login` on the laptop, approved in the
-# browser by USER (signed in) through the endpoint the /device page uses.
-# The login output is in $E2E_TMP/laptops/LAPTOP/login.out.
-team_login() {
-    local lap="$1" user="$2" code=""
+# team_login_start LAPTOP [NAME]: start `helmlock login` on the laptop in
+# the background (with --name NAME if given). Sets LOGIN_PID, LOGIN_LOG and
+# LOGIN_CODE (the code a person confirms), or fails.
+team_login_start() {
+    local lap="$1" _
     laptop_env "$lap"
-    local log="$E2E_TMP/laptops/$lap/login.out"
-    env "${LAPTOP_ENV[@]}" "$HELMLOCK_BIN" login "$TEAM_URL" --name "$lap laptop" >"$log" 2>&1 &
-    local pid=$!
-    local _
+    LOGIN_LOG="$E2E_TMP/laptops/$lap/login.out"
+    local name=()
+    [[ $# -ge 2 ]] && name=(--name "$2")
+    env "${LAPTOP_ENV[@]}" "$HELMLOCK_BIN" login "$TEAM_URL" "${name[@]}" >"$LOGIN_LOG" 2>&1 &
+    LOGIN_PID=$!
+    LOGIN_CODE=""
     for _ in $(seq 1 100); do
-        code="$(sed -n 's/.*confirm the code \([A-Z]\{4\}-[A-Z]\{4\}\).*/\1/p' "$log")"
-        [[ -n "$code" ]] && break
+        LOGIN_CODE="$(sed -n 's/.*confirm the code \([A-Z]\{4\}-[A-Z]\{4\}\).*/\1/p' "$LOGIN_LOG")"
+        [[ -n "$LOGIN_CODE" ]] && return 0
         sleep 0.1
     done
-    if [[ -z "$code" ]]; then
-        kill "$pid" 2>/dev/null
-        fail "login printed no code: $(cat "$log")"
-        return 1
-    fi
-    team_signin "$user"
-    team_post "$user" /api/v1/device/approve "{\"user_code\":\"$code\",\"approve\":true}"
+    kill "$LOGIN_PID" 2>/dev/null
+    fail "login printed no code: $(cat "$LOGIN_LOG")"
+    return 1
+}
+
+# team_login LAPTOP USER: `helmlock login` on the laptop, approved in the
+# browser by USER (signed in) through the endpoint the /device page uses.
+team_login() {
+    team_login_start "$1" "$1 laptop" || return 1
+    team_signin "$2"
+    team_post "$2" /api/v1/device/approve "{\"user_code\":\"$LOGIN_CODE\",\"approve\":true}"
     [[ "$code" == 204 ]] || fail "approving the device: HTTP $code $out"
-    if ! wait "$pid"; then
-        fail "login failed: $(cat "$log")"
+    if ! wait "$LOGIN_PID"; then
+        fail "login failed: $(cat "$LOGIN_LOG")"
         return 1
     fi
 }
