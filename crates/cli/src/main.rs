@@ -1526,31 +1526,54 @@ fn demo_cmd(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
     let root = demo::demo_root();
     demo::reset(&root).with_context(|| format!("preparing {}", root.display()))?;
     let projects = root.join("claude").join("projects");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0);
-    demo::write_sessions(&projects, now).context("writing the demo sessions")?;
+    let now = now_ms();
+    let live = demo::write_sessions_live(&projects, now).context("writing the demo sessions")?;
     let data = DataDir::at(root.join("data"));
     let mut store = Store::open_data_dir(&data).context("creating the demo database")?;
+    let mut adapter = ClaudeCodeAdapter::new(&projects);
     {
         let mut w = IngestWriter::new(&mut store);
-        ClaudeCodeAdapter::new(&projects).poll(&mut w)?;
+        adapter.poll(&mut w)?;
         w.checkpoint()?;
     }
-    drop(store);
     let server = start_server(&data, port)?;
     let url = server.login_url();
     println!(
         "{} demo: synthetic sessions only. Your real data and Claude Code folder are not touched.\n\
          (Demo data lives in {} and is replaced on the next run.)\n\n\
-         Open this sign-in link:\n\n  {url}\n\nPress Ctrl-C to stop.",
+         Open this sign-in link:\n\n  {url}\n\n\
+         In a few seconds an agent session (\"Add Stripe checkout\") starts arriving live,\n\
+         the way a real one does while you run {}.\n\nPress Ctrl-C to stop.",
         product::NAME,
-        root.display()
+        root.display(),
+        product::NAME
     );
     if !no_open && !open_browser(&url) {
         println!("(Couldn't open a browser automatically; copy the link above.)");
     }
+    // Play the live session: one transcript line at a time, imported as it
+    // lands, exactly like `up` picks up a running agent.
+    let started = std::time::Instant::now();
+    for (i, line) in live.lines.iter().enumerate() {
+        let due = demo::LIVE_DELAY_MS + i64::try_from(i).unwrap_or(0) * demo::LIVE_PACE_MS;
+        let due = std::time::Duration::from_millis(u64::try_from(due).unwrap_or(0));
+        if let Some(wait) = due.checked_sub(started.elapsed()) {
+            std::thread::sleep(wait);
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&live.path)?;
+        std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes())?;
+        drop(f);
+        let mut w = IngestWriter::new(&mut store);
+        if let Err(e) = adapter.poll(&mut w) {
+            tracing::warn!(error = %e, "live demo import failed");
+        } else if let Err(e) = w.checkpoint() {
+            tracing::warn!(error = %e, "live demo import failed");
+        }
+    }
+    drop(store);
     loop {
         std::thread::park();
     }

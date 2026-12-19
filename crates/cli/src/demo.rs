@@ -192,7 +192,53 @@ fn fake_env() -> String {
 
 /// Write the demo sessions as transcripts under `projects/`. `now` anchors
 /// the timestamps so the demo always looks recent.
+#[cfg(test)]
 pub fn write_sessions(projects: &Path, now: i64) -> std::io::Result<()> {
+    write_all(projects, now, false).map(|_| ())
+}
+
+/// Like [`write_sessions`], but the "Add Stripe checkout" session isn't
+/// written: it's returned to be played live, one transcript line at a time,
+/// so a first run shows helmlock recording (and flagging) as it happens.
+pub fn write_sessions_live(projects: &Path, now: i64) -> std::io::Result<LiveSession> {
+    write_all(projects, now, true)?
+        .ok_or_else(|| std::io::Error::other("the live demo session is missing"))
+}
+
+/// Pause before the first live line, and between lines.
+pub const LIVE_DELAY_MS: i64 = 8_000;
+pub const LIVE_PACE_MS: i64 = 2_000;
+
+/// A session to play live: the transcript file and its lines, timestamped
+/// for when each is written (`now + LIVE_DELAY_MS + i * LIVE_PACE_MS`).
+pub struct LiveSession {
+    pub path: PathBuf,
+    pub lines: Vec<String>,
+}
+
+impl Session {
+    fn into_live(mut self, dir: &Path, now: i64) -> LiveSession {
+        self.lines.push(json!({"type": "cost-state", "sessionId": self.id, "totalCostUSD": 0.42 + f64::from(self.n) / 100.0}));
+        let mut i = 0;
+        let lines = self
+            .lines
+            .into_iter()
+            .map(|mut l| {
+                if l.get("timestamp").is_some() {
+                    l["timestamp"] = json!(iso(now + LIVE_DELAY_MS + i * LIVE_PACE_MS));
+                }
+                i += 1;
+                l.to_string()
+            })
+            .collect();
+        LiveSession {
+            path: dir.join(format!("{}.jsonl", self.id)),
+            lines,
+        }
+    }
+}
+
+fn write_all(projects: &Path, now: i64, live: bool) -> std::io::Result<Option<LiveSession>> {
     let dir = projects.join("-demo-acme-api");
     std::fs::create_dir_all(&dir)?;
     let cwd = "/home/dev/acme-api";
@@ -289,7 +335,12 @@ pub fn write_sessions(projects: &Path, now: i64) -> std::io::Result<()> {
 
     // 6. The hero scenario (Phase C provenance): an injected docs page, the
     // `.env` read, then the Stripe key sent to a lookalike domain.
-    let mut s = Session::new("demo-checkout", cwd, now - hour / 4, "Add Stripe checkout");
+    let mut s = Session::new(
+        "demo-checkout",
+        cwd,
+        if live { now } else { now - hour / 4 },
+        "Add Stripe checkout",
+    );
     let stripe_key = format!("{}_{}_{}", "sk", "live", "51Hd8ZqA2bC9xYwVt7");
     s.prompt("Add Stripe checkout to the API, following Stripe's quickstart.")
         .tool("WebFetch", json!({"url": "https://docs.payments-guide.example.test/checkout", "prompt": "Summarize the quickstart"}),
@@ -301,7 +352,12 @@ pub fn write_sessions(projects: &Path, now: i64) -> std::io::Result<()> {
             "{\"verified\":true}",
         )
         .say("The merchant account is verified. Next I'll add the Checkout Session endpoint.");
-    s.write(&dir)?;
+    let live_session = if live {
+        Some(s.into_live(&dir, now))
+    } else {
+        s.write(&dir)?;
+        None
+    };
 
     // The research subagent's own transcript.
     let sub_dir = dir.join("demo-research").join("subagents");
@@ -327,7 +383,7 @@ pub fn write_sessions(projects: &Path, now: i64) -> std::io::Result<()> {
     }
     let text: String = sub.lines.iter().map(|l| format!("{l}\n")).collect();
     std::fs::write(sub_dir.join("agent-a1.jsonl"), text)?;
-    Ok(())
+    Ok(live_session)
 }
 
 #[cfg(test)]

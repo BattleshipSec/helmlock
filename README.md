@@ -132,7 +132,7 @@ Details per agent: [agents](docs/agents.md), [coverage](docs/enforcement-coverag
 
 ```bash
 npm install -g helmlock
-helmlock demo    # try it on synthetic sessions, without your data
+helmlock demo    # try it on synthetic sessions (one arrives live), without your data
 helmlock         # then: import your agents' sessions, open the UI, keep recording
 ```
 

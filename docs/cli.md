@@ -11,7 +11,7 @@
 | `setup claude-code [--remove]` | Optional hook for sub-second live updates. It only touches its own entries and keeps a backup. |
 | `setup claude-code --otel [--remove]` | Send Claude Code's OpenTelemetry events to helmlock's receiver. Refuses if OpenTelemetry is already configured. |
 | `doctor` | Diagnose setup problems, including each agent's hooks (`--fix` reinstalls missing or outdated ones). |
-| `demo` | Six synthetic sessions in a throwaway temp folder. Your data is never touched. |
+| `demo` | Six synthetic sessions in a throwaway temp folder; one ("Add Stripe checkout") arrives live a few seconds after start, the way a running agent does. Your data is never touched. |
 | `purge [--yes]` | Delete helmlock's own data after a typed confirmation. |
 | `forget --session ID [--yes]` / `forget --project PATH [--yes]` | Delete one session, or every session recorded in a project directory, from helmlock's data, after a confirmation. `verify` keeps passing: the ledger records a signed note of the deletion ([docs/privacy.md](privacy.md#deleting-data)). |
 | `retention [--days N \| --off]` | Show or set how long sessions are kept (`[retention] keep_days` in `config.toml` in the data directory). `helmlock up` deletes older sessions when it starts and daily; setting it applies it right away. |
