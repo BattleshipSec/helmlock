@@ -44,7 +44,17 @@ fn classes_of(json: Option<String>) -> Vec<String> {
 }
 
 fn summary_of(input: Option<&str>, file: Option<&str>) -> String {
-    let text = file.or(input).unwrap_or("");
+    // The stored input is the tool's (redacted) JSON input: SIEMs expect the
+    // command or URL itself (CEF `cs1`, ECS `process.command_line`, as the
+    // decision events already carry), not `{"command": ...}`.
+    let inner = input
+        .and_then(|i| serde_json::from_str::<Value>(i).ok())
+        .and_then(|v| {
+            ["command", "url"]
+                .iter()
+                .find_map(|k| v.get(*k).and_then(Value::as_str).map(str::to_owned))
+        });
+    let text = file.or(inner.as_deref()).or(input).unwrap_or("");
     let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut s: String = one.chars().take(300).collect();
     if s.len() < one.len() {

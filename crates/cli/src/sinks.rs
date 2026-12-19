@@ -51,6 +51,24 @@ pub enum SinkKind {
     Syslog,
 }
 
+impl SinkKind {
+    /// The name used in `sinks.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SinkKind::OcsfFile => "ocsf_file",
+            SinkKind::OcsfHttp => "ocsf_http",
+            SinkKind::S3 => "s3",
+            SinkKind::Otlp => "otlp",
+            SinkKind::Webhook => "webhook",
+            SinkKind::SplunkHec => "splunk_hec",
+            SinkKind::Elastic => "elastic",
+            SinkKind::Datadog => "datadog",
+            SinkKind::Sentinel => "sentinel",
+            SinkKind::Syslog => "syslog",
+        }
+    }
+}
+
 fn default_events() -> Vec<EventType> {
     vec![
         EventType::Finding,
@@ -191,8 +209,18 @@ pub fn config_path(root: &Path) -> PathBuf {
 }
 
 fn state_path(root: &Path, id: &str) -> PathBuf {
-    let safe: String = id
-        .chars()
+    root.join("sinks")
+        .join(format!("{}.state.json", safe_id(id)))
+}
+
+/// `sinks/<id>.quarantine.ndjson`: events the destination refused.
+pub fn quarantine_path(root: &Path, id: &str) -> PathBuf {
+    root.join("sinks")
+        .join(format!("{}.quarantine.ndjson", safe_id(id)))
+}
+
+fn safe_id(id: &str) -> String {
+    id.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
                 c
@@ -200,8 +228,7 @@ fn state_path(root: &Path, id: &str) -> PathBuf {
                 '_'
             }
         })
-        .collect();
-    root.join("sinks").join(format!("{safe}.state.json"))
+        .collect()
 }
 
 /// The configured sinks (none when there's no `sinks.toml`).
@@ -226,8 +253,9 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
     let need = |v: &Option<String>, what: &str| -> Result<(), String> {
         if v.as_deref().is_none_or(str::is_empty) {
             Err(format!(
-                "sink {}: `{what}` is required for {:?}",
-                s.id, s.kind
+                "sink {}: `{what}` is required for {}",
+                s.id,
+                s.kind.as_str()
             ))
         } else {
             Ok(())
@@ -268,6 +296,12 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
             need(&s.client_secret_env, "client_secret_env")?;
             if s.token_url.is_none() {
                 need(&s.tenant_id, "tenant_id")?;
+            }
+            // The token endpoint receives the client secret: the same
+            // https-only rule as `url`.
+            if let Some(t) = &s.token_url {
+                helmlock_server::alerts::check_url(t, s.allow_private)
+                    .map_err(|e| format!("sink {} (token_url): {e}", s.id))?;
             }
             helmlock_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
                 .map_err(|e| format!("sink {}: {e}", s.id))?;
@@ -750,7 +784,12 @@ fn batches(events: Vec<(i64, SecurityEvent)>) -> Vec<Vec<(i64, SecurityEvent)>> 
 }
 
 fn quarantine(root: &Path, id: &str, e: &SecurityEvent, why: &str) {
-    let path = state_path(root, id).with_extension("quarantine.ndjson");
+    // The first refused event can come before the sink's state was ever
+    // saved: create the directory, or the event would be counted but lost.
+    let path = quarantine_path(root, id);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -996,9 +1035,9 @@ pub fn run(cmd: SinksCmd) -> anyhow::Result<ExitCode> {
                     _ => "ok".into(),
                 };
                 println!(
-                    "{}  {:?}  events: {}  sent {}, quarantined {}, dropped {}  [{state}]",
+                    "{}  {}  events: {}  sent {}, quarantined {}, dropped {}  [{state}]",
                     s.id,
-                    s.kind,
+                    s.kind.as_str(),
                     s.events
                         .iter()
                         .map(|e| e.as_str())
@@ -1392,6 +1431,11 @@ mod tests {
         run_once(d.path(), NOW);
         let st = load_state(d.path(), "q");
         assert_eq!((st.quarantined, st.sent), (1, 2), "{st:?}");
+        let held = std::fs::read_to_string(quarantine_path(d.path(), "q")).unwrap_or_default();
+        assert!(
+            held.lines().count() == 1 && held.contains("rm -rf"),
+            "the quarantined event is kept: {held:?}"
+        );
         assert!(
             got.lock()
                 .expect("lock")
