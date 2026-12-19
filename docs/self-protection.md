@@ -59,7 +59,7 @@ The full list of known techniques, with the outcome and test for each, is the [b
 
 ### Known gaps
 
-- **Symlinks** that already exist in a path's prefix aren't resolved, except for the data directory itself.
+- **Symlinks** that already exist in a path's prefix aren't resolved, including one that points into the data directory. Only the data directory's own path is resolved (so a data directory that is itself a link stays protected), and agents can't create new links to protected paths.
 - **Interpreter one-liners** (`python -c`, `node -e`) aren't scanned yet.
 - **A file path read from another file** (`xargs rm < list.txt`) isn't followed.
 

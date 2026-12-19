@@ -69,7 +69,7 @@ Every "prevented" and "detected" row has a test. The test names are in `crates/c
 | An interpreter one-liner (`python -c`, `node -e`) | A | **Missed** by self-protection and path rules (paths inside the code aren't extracted); `text` rules see the command line | corpus `misses.toml` |
 | A crash in the hook outside the decision | A | Fails closed when the policy asks or blocks anywhere (the `[fail]` mode for the action, as for a decision that crashed); open when everything observes | hooks `a_crash_outside_the_decision_fails_closed_only_when_the_policy_prevents` |
 | A path read from another file (`xargs rm < list.txt`) | A | **Missed** | |
-| A symlink that already exists in a path's prefix | A | **Missed** (resolved only for the data directory itself) | |
+| A symlink that already exists in a path's prefix (including one that points into the data directory) | A | **Missed**: only the data directory's own path is resolved, so a data directory that is itself a link stays protected; the agent can't create new links to protected paths | e2e `protect-catalog-decisions.sh` |
 | Tools an agent runs without a hook (Codex hosted tools, Gemini `@file` in a prompt) | B | **Missed** by hooks; seen in the transcript | |
 
 ## Not covered yet
