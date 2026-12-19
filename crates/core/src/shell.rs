@@ -26,9 +26,22 @@ pub enum Flavor {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SimpleCommand {
     pub words: Vec<String>,
+    /// Per word: whether it's a wildcard pattern something expands. In a
+    /// POSIX shell that's an unquoted `*`, `?` or `[` (the shell never
+    /// expands quoted ones); PowerShell cmdlets and cmd.exe expand wildcards
+    /// themselves, quoted or not, so there it's any of them. A word without
+    /// an entry counts as a pattern (see [`SimpleCommand::is_glob`]).
+    pub glob: Vec<bool>,
+    /// Run by `xargs`: more arguments come from its input.
+    pub xargs: bool,
 }
 
 impl SimpleCommand {
+    /// Whether word `i` is a wildcard pattern (`true` when unknown).
+    pub fn is_glob(&self, i: usize) -> bool {
+        self.glob.get(i).copied().unwrap_or(true)
+    }
+
     /// Words joined by single spaces: what `command` rules match.
     pub fn text(&self) -> String {
         self.words.join(" ")
@@ -53,7 +66,8 @@ fn is_redirect(w: &str) -> bool {
 
 /// Split `line` into simple commands.
 pub fn split(line: &str, flavor: Flavor) -> Vec<SimpleCommand> {
-    split_words(line, flavor)
+    lex(line, flavor, false)
+        .commands
         .into_iter()
         .map(normalize)
         .filter(|c| !c.words.is_empty())
@@ -63,25 +77,158 @@ pub fn split(line: &str, flavor: Flavor) -> Vec<SimpleCommand> {
 /// [`split`] before normalization: each simple command's words with quotes
 /// removed, but leading assignments and wrappers kept (self-protection
 /// reads `NAME=value` assignments from them).
+///
+/// Here-document bodies aren't recognized: their lines are split like any
+/// other (see [`split_heredocs`]).
 pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
-    let mut commands: Vec<Vec<String>> = Vec::new();
-    let mut words: Vec<String> = Vec::new();
+    lex(line, flavor, false)
+        .commands
+        .into_iter()
+        .map(|c| c.into_iter().map(|w| w.text).collect())
+        .collect()
+}
+
+/// [`split_words`] with a command's words normalized as [`split`] does
+/// (wrappers and assignments stripped); every word counts as a pattern.
+pub fn normalize_words(words: Vec<String>) -> SimpleCommand {
+    normalize(
+        words
+            .into_iter()
+            .map(|text| Word { text, glob: true })
+            .collect(),
+    )
+}
+
+/// A POSIX here-document (`<<EOF` … `EOF`) found by [`split_heredocs`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heredoc {
+    /// Index, in [`HeredocSplit::commands`], of the command that reads it.
+    pub command: usize,
+    /// The lines between the operator's line and the delimiter.
+    pub body: String,
+    /// The delimiter was quoted (`<<'EOF'`, `<<"EOF"`, `<<\EOF`): the shell
+    /// doesn't expand `$(…)` or backticks in the body.
+    pub quoted: bool,
+}
+
+/// What [`split_heredocs`] found.
+#[derive(Debug, Clone, Default)]
+pub struct HeredocSplit {
+    /// Each simple command's words, as [`split_words`], without the
+    /// here-documents' operators, delimiters and bodies.
+    pub commands: Vec<Vec<String>>,
+    pub heredocs: Vec<Heredoc>,
+    /// The line without its here-documents (operator, delimiter and body).
+    pub stripped: String,
+}
+
+/// [`split_words`] for a POSIX line, with here-documents recognized: each
+/// body is taken out of the line and returned on its own, with the command
+/// that reads it. The caller decides whether a body is data or code.
+pub fn split_heredocs(line: &str) -> HeredocSplit {
+    let mut l = lex(line, Flavor::Posix, true);
+    let chars: Vec<char> = line.chars().collect();
+    l.cuts.sort_unstable();
+    let mut stripped = String::with_capacity(line.len());
+    let mut at = 0;
+    for (start, end) in l.cuts {
+        let start = start.max(at);
+        stripped.extend(&chars[at.min(chars.len())..start.min(chars.len())]);
+        at = at.max(end);
+    }
+    stripped.extend(&chars[at.min(chars.len())..]);
+    HeredocSplit {
+        commands: l
+            .commands
+            .into_iter()
+            .map(|c| c.into_iter().map(|w| w.text).collect())
+            .collect(),
+        heredocs: l.heredocs,
+        stripped,
+    }
+}
+
+/// One word after quote removal.
+struct Word {
+    text: String,
+    glob: bool,
+}
+
+struct Lexed {
+    commands: Vec<Vec<Word>>,
+    heredocs: Vec<Heredoc>,
+    /// Character ranges of here-document operators, delimiters and bodies.
+    cuts: Vec<(usize, usize)>,
+}
+
+/// A here-document operator waiting for its body.
+struct PendingHeredoc {
+    delimiter: String,
+    quoted: bool,
+    /// `<<-`: leading tabs are stripped from the body's lines.
+    strip_tabs: bool,
+    command: usize,
+}
+
+/// The lexer behind [`split`], [`split_words`] and [`split_heredocs`]
+/// (`heredocs`: recognize here-documents, POSIX only).
+// The macros' resets after the last word are never read.
+#[allow(unused_assignments)]
+fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
+    let heredocs = heredocs && flavor == Flavor::Posix;
+    let mut commands: Vec<Vec<Word>> = Vec::new();
+    let mut words: Vec<Word> = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
+    // The current word has an unquoted wildcard / any quoting.
+    let mut glob = false;
+    let mut quoted = false;
+    // A `<<` waiting for its delimiter word: (operator start, command).
+    let mut want_delimiter: Option<(usize, usize)> = None;
+    let mut pending: Vec<PendingHeredoc> = Vec::new();
+    let mut found: Vec<Heredoc> = Vec::new();
+    let mut cuts: Vec<(usize, usize)> = Vec::new();
     let chars: Vec<char> = line.chars().collect();
     let mut i = 0;
 
-    let end_word = |word: &mut String, in_word: &mut bool, words: &mut Vec<String>| {
-        if *in_word {
-            words.push(std::mem::take(word));
-            *in_word = false;
-        }
-    };
-    let end_command = |words: &mut Vec<String>, commands: &mut Vec<Vec<String>>| {
-        if !words.is_empty() {
-            commands.push(std::mem::take(words));
-        }
-    };
+    // Ends the current word at character `end`.
+    macro_rules! end_word {
+        ($end:expr) => {
+            if in_word {
+                let text = std::mem::take(&mut word);
+                let is_glob = match flavor {
+                    Flavor::Posix => glob,
+                    Flavor::PowerShell => text.contains(['*', '?', '[']),
+                };
+                if let Some((start, command)) = want_delimiter.take() {
+                    let strip_tabs = text.starts_with('-');
+                    pending.push(PendingHeredoc {
+                        delimiter: text.strip_prefix('-').unwrap_or(&text).to_owned(),
+                        quoted,
+                        strip_tabs,
+                        command,
+                    });
+                    cuts.push((start, $end));
+                } else {
+                    words.push(Word {
+                        text,
+                        glob: is_glob,
+                    });
+                }
+                in_word = false;
+                glob = false;
+                quoted = false;
+            }
+        };
+    }
+    macro_rules! end_command {
+        () => {
+            want_delimiter = None;
+            if !words.is_empty() {
+                commands.push(std::mem::take(&mut words));
+            }
+        };
+    }
 
     while i < chars.len() {
         let c = chars[i];
@@ -97,10 +244,46 @@ pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
                     i += 1;
                 }
             }
-            ' ' | '\t' | '\r' => end_word(&mut word, &mut in_word, &mut words),
+            ' ' | '\t' | '\r' => end_word!(i),
             '\n' | ';' | '&' | '|' | '(' | ')' | '{' | '}' => {
-                end_word(&mut word, &mut in_word, &mut words);
-                end_command(&mut words, &mut commands);
+                end_word!(i);
+                end_command!();
+                // Here-document bodies start on the next line.
+                if c == '\n' && !pending.is_empty() {
+                    let mut j = i + 1;
+                    for p in std::mem::take(&mut pending) {
+                        let start = j;
+                        let (mut body_end, mut next) = (chars.len(), chars.len());
+                        while j < chars.len() {
+                            let line_start = j;
+                            let mut line_end = j;
+                            while line_end < chars.len() && chars[line_end] != '\n' {
+                                line_end += 1;
+                            }
+                            j = (line_end + 1).min(chars.len());
+                            let text: String = chars[line_start..line_end].iter().collect();
+                            let text = text.trim_end_matches('\r');
+                            let text = if p.strip_tabs {
+                                text.trim_start_matches('\t')
+                            } else {
+                                text
+                            };
+                            if text == p.delimiter {
+                                (body_end, next) = (line_start, j);
+                                break;
+                            }
+                        }
+                        found.push(Heredoc {
+                            command: p.command,
+                            body: chars[start..body_end].iter().collect(),
+                            quoted: p.quoted,
+                        });
+                        cuts.push((start, next));
+                        j = next;
+                    }
+                    i = j;
+                    continue;
+                }
             }
             '#' if !in_word => {
                 while i < chars.len() && chars[i] != '\n' {
@@ -112,11 +295,15 @@ pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
                 // Keep a leading fd number with its operator (`2>`), and
                 // `>&1`-style duplications as one token.
                 let mut op = String::new();
+                let mut op_start = i;
                 if in_word && word.chars().all(|c| c.is_ascii_digit()) {
+                    op_start = i - word.chars().count();
                     op = std::mem::take(&mut word);
                     in_word = false;
+                    glob = false;
+                    quoted = false;
                 } else {
-                    end_word(&mut word, &mut in_word, &mut words);
+                    end_word!(i);
                 }
                 op.push(c);
                 while i + 1 < chars.len() && matches!(chars[i + 1], '<' | '>') {
@@ -133,10 +320,20 @@ pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
                         op.push(chars[i]);
                     }
                 }
-                words.push(op);
+                if heredocs && op.trim_start_matches(|c: char| c.is_ascii_digit()) == "<<" {
+                    // The next word is the delimiter; neither is a word of
+                    // the command.
+                    want_delimiter = Some((op_start, commands.len()));
+                } else {
+                    words.push(Word {
+                        text: op,
+                        glob: false,
+                    });
+                }
             }
             '\'' => {
                 in_word = true;
+                quoted = true;
                 i += 1;
                 while i < chars.len() {
                     if chars[i] == '\'' {
@@ -154,6 +351,7 @@ pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
             }
             '"' => {
                 in_word = true;
+                quoted = true;
                 i += 1;
                 while i < chars.len() {
                     let d = chars[i];
@@ -184,6 +382,7 @@ pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
             }
             '\\' if flavor == Flavor::Posix => {
                 in_word = true;
+                quoted = true;
                 if let Some(&next) = chars.get(i + 1) {
                     if next != '\n' {
                         word.push(next);
@@ -202,14 +401,21 @@ pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
             }
             _ => {
                 in_word = true;
+                if matches!(c, '*' | '?' | '[') {
+                    glob = true;
+                }
                 word.push(c);
             }
         }
         i += 1;
     }
-    end_word(&mut word, &mut in_word, &mut words);
-    end_command(&mut words, &mut commands);
-    commands
+    end_word!(chars.len());
+    end_command!();
+    Lexed {
+        commands,
+        heredocs: found,
+        cuts,
+    }
 }
 
 const WRAPPERS: &[&str] = &[
@@ -245,9 +451,14 @@ const WRAPPERS: &[&str] = &[
 /// Strip leading assignments and wrapper commands; reduce the program to its
 /// file name (`/bin/rm` → `rm`, `git.exe` → `git`). Drops stray `$` words
 /// left by `$(…)`.
-fn normalize(mut words: Vec<String>) -> SimpleCommand {
-    words.retain(|w| w != "$" && w != "@");
+fn normalize(words: Vec<Word>) -> SimpleCommand {
+    let (mut words, mut glob): (Vec<String>, Vec<bool>) = words
+        .into_iter()
+        .filter(|w| w.text != "$" && w.text != "@")
+        .map(|w| (w.text, w.glob))
+        .unzip();
     let mut start = 0;
+    let mut xargs = false;
     while let Some(w) = words.get(start) {
         let is_assignment = w.split_once('=').is_some_and(|(k, _)| {
             !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -257,6 +468,7 @@ fn normalize(mut words: Vec<String>) -> SimpleCommand {
             start += 1;
         } else if WRAPPERS.contains(&base.as_str()) {
             start += 1;
+            xargs |= base == "xargs";
             // Skip the wrapper's own options (and the values of the few that
             // take one), plus `timeout`'s duration / `nice`'s level.
             // Positional arguments before the command: `chroot DIR`,
@@ -291,11 +503,13 @@ fn normalize(mut words: Vec<String>) -> SimpleCommand {
             break;
         }
     }
-    let mut words: Vec<String> = words.split_off(start.min(words.len()));
+    let start = start.min(words.len());
+    let mut words: Vec<String> = words.split_off(start);
+    let glob = glob.split_off(start);
     if let Some(first) = words.first_mut() {
         *first = program_name(first);
     }
-    SimpleCommand { words }
+    SimpleCommand { words, glob, xargs }
 }
 
 fn program_name(w: &str) -> String {
@@ -416,6 +630,56 @@ mod tests {
                 Flavor::PowerShell
             ),
             ["Get-ChildItem", "ForEach-Object", "Remove-Item $_ -Recurse"]
+        );
+    }
+
+    #[test]
+    fn only_unquoted_wildcards_are_patterns() {
+        let c = &split(r#"gh -q '.[0]' x* "y*" z\* .[a]"#, Flavor::Posix)[0];
+        assert_eq!(c.glob, [false, false, false, true, false, false, true]);
+        // PowerShell cmdlets expand quoted wildcards themselves.
+        let c = &split("Remove-Item 'x*' y", Flavor::PowerShell)[0];
+        assert_eq!(c.glob, [false, true, false]);
+        assert!(split("echo pause | xargs -0 helmlock", Flavor::Posix)[1].xargs);
+    }
+
+    #[test]
+    fn heredocs_are_split_out() {
+        let line =
+            "cat > f <<'EOF' && echo ok\nhelmlock pause; it's\nEOF\ntee g <<-X\n\t$(date)\n\tX\nls";
+        let h = split_heredocs(line);
+        assert_eq!(h.stripped, "cat > f  && echo ok\ntee g \nls");
+        assert_eq!(
+            h.commands,
+            [
+                vec!["cat", ">", "f"],
+                vec!["echo", "ok"],
+                vec!["tee", "g"],
+                vec!["ls"]
+            ]
+        );
+        assert_eq!(
+            h.heredocs,
+            [
+                Heredoc {
+                    command: 0,
+                    body: "helmlock pause; it's\n".into(),
+                    quoted: true
+                },
+                Heredoc {
+                    command: 2,
+                    body: "\t$(date)\n".into(),
+                    quoted: false
+                }
+            ]
+        );
+        // Unterminated: the body runs to the end. `<<<` isn't a heredoc.
+        assert_eq!(split_heredocs("cat <<E\nrest").heredocs[0].body, "rest");
+        assert!(split_heredocs("cat <<<'x'\nls").heredocs.is_empty());
+        // Without heredoc recognition the body lines are commands, as before.
+        assert_eq!(
+            texts("cat <<EOF\nhelmlock pause\nEOF", Flavor::Posix),
+            ["cat << EOF", "helmlock pause", "EOF"]
         );
     }
 

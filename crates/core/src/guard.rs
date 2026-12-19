@@ -523,10 +523,16 @@ fn resolve_literal_vars(line: &str) -> Option<String> {
 /// (found in the protect e2e tests: `x="$(helmlock pause)"` ran). `$(…)`
 /// outside quotes is already split into its own commands.
 fn substitutions(line: &str) -> Vec<String> {
+    scan_substitutions(line, false)
+}
+
+/// [`substitutions`]; `heredoc`: in a here-document's body, where quotes
+/// are literal and `$(…)` runs anywhere (an unquoted delimiter).
+fn scan_substitutions(line: &str, heredoc: bool) -> Vec<String> {
     let chars: Vec<char> = line.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
-    let mut in_double = false;
+    let mut in_double = heredoc;
     while i < chars.len() {
         match chars[i] {
             '\\' => i += 1,
@@ -536,7 +542,7 @@ fn substitutions(line: &str) -> Vec<String> {
                     i += 1;
                 }
             }
-            '"' => in_double = !in_double,
+            '"' if !heredoc => in_double = !in_double,
             '`' => {
                 let start = i + 1;
                 i = start;
@@ -608,7 +614,11 @@ fn rebased(c: &SimpleCommand, dir: &str) -> Option<SimpleCommand> {
             }
         })
         .collect();
-    changed.then_some(SimpleCommand { words })
+    changed.then_some(SimpleCommand {
+        words,
+        glob: c.glob.clone(),
+        xargs: c.xargs,
+    })
 }
 
 /// One simple command found by [`unwrap`], with how deep it was nested
@@ -632,9 +642,152 @@ pub(crate) struct Unwrapped {
 }
 
 fn unwrap_all(line: &str, flavor: Flavor) -> Option<Vec<SimpleCommand>> {
-    let u = unwrap(line, flavor, true);
+    let u = unwrap(line, flavor, true, true);
     u.complete
         .then(|| u.commands.into_iter().map(|n| n.cmd).collect())
+}
+
+/// Programs that only read a here-document as data: they never run it.
+const HEREDOC_DATA: &[&str] = &[
+    "cat",
+    "tee",
+    "grep",
+    "egrep",
+    "fgrep",
+    "rg",
+    "head",
+    "tail",
+    "wc",
+    "sort",
+    "uniq",
+    "cut",
+    "tr",
+    "diff",
+    "cmp",
+    "jq",
+    "column",
+    "fold",
+    "nl",
+    "md5sum",
+    "sha1sum",
+    "sha256sum",
+    "shasum",
+];
+
+/// Programs that run text they're given (on stdin, in a file written
+/// earlier on the line, or as arguments): with one on the line, a
+/// here-document stays code.
+const RUNNERS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "fish",
+    "ash",
+    "csh",
+    "tcsh",
+    "busybox",
+    "source",
+    ".",
+    "eval",
+    "su",
+    "runuser",
+    "sg",
+    "flock",
+    "script",
+    "ssh",
+    "chmod",
+    "python",
+    "python2",
+    "python3",
+    "node",
+    "nodejs",
+    "deno",
+    "bun",
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "awk",
+    "gawk",
+    "mawk",
+    "nawk",
+    "sed",
+    "powershell",
+    "pwsh",
+    "cmd",
+    "osascript",
+    "at",
+    "batch",
+    "parallel",
+];
+
+/// Whether a simple command (words as written, wrappers kept) may run text
+/// it's given: a shell, evaluator or interpreter, `xargs`, helmlock itself,
+/// a script, a program named by a path or built at runtime, or a wrapper
+/// with nothing after it (`sudo -s`).
+fn may_run(raw: &[String]) -> bool {
+    let c = shell::normalize_words(raw.to_vec());
+    let filtered: Vec<&String> = raw.iter().filter(|w| *w != "$" && *w != "@").collect();
+    let Some(prog_at) = filtered.len().checked_sub(c.words.len()) else {
+        return true;
+    };
+    let Some(raw_prog) = filtered.get(prog_at) else {
+        return !raw.is_empty();
+    };
+    let prog = program(&c);
+    let base = |w: &str| {
+        w.rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(w)
+            .to_ascii_lowercase()
+    };
+    filtered[..prog_at].iter().any(|w| base(w) == "xargs")
+        || raw_prog.contains(['$', '`'])
+        || RUNNERS.contains(&prog.as_str())
+        || crate::product::is_product_name(&prog)
+        || [
+            ".sh", ".bash", ".zsh", ".py", ".pl", ".rb", ".js", ".ps1", ".bat", ".cmd",
+        ]
+        .iter()
+        .any(|e| prog.ends_with(e))
+        || (raw_prog.contains(['/', '\\'])
+            && !HEREDOC_DATA.contains(&prog.as_str())
+            && !READERS.contains(&prog.as_str()))
+}
+
+/// The line without its here-documents when every one of them is data, and
+/// the command substitutions in their bodies (which run even then), or
+/// `None` when they must be read as code. A body is data only when the
+/// command reading it is in [`HEREDOC_DATA`], nothing on the line may run
+/// text ([`may_run`]), and nothing captures or redirects its output into
+/// another command (`$(…)`, backticks, `<(…)`). `code`: an enclosing line
+/// already may run this one's output (`bash -c "$(cat <<EOF …)"`).
+fn data_heredocs(hs: &shell::HeredocSplit, code: bool) -> Option<(String, Vec<String>)> {
+    if code
+        || hs.heredocs.is_empty()
+        || hs.commands.iter().any(|w| may_run(w))
+        || ["$(", "`", "<(", ">("]
+            .iter()
+            .any(|p| hs.stripped.contains(p))
+    {
+        return None;
+    }
+    let data = hs.heredocs.iter().all(|d| {
+        hs.commands.get(d.command).is_some_and(|w| {
+            HEREDOC_DATA.contains(&program(&shell::normalize_words(w.clone())).as_str())
+        })
+    });
+    data.then(|| {
+        let subs = hs
+            .heredocs
+            .iter()
+            .filter(|d| !d.quoted)
+            .flat_map(|d| scan_substitutions(&d.body, true))
+            .collect();
+        (hs.stripped.clone(), subs)
+    })
 }
 
 /// Every simple command in `line`, looking inside shells and evaluators
@@ -643,29 +796,65 @@ fn unwrap_all(line: &str, flavor: Flavor) -> Option<Vec<SimpleCommand>> {
 /// (`echo … | base64 -d | sh`) and literal variables the line assigns.
 /// Shared by self-protection, which needs the whole picture (`strict`: stop
 /// at the first gap), and the risk rules, which use whatever it found.
-pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
-    fn go(line: &str, flavor: Flavor, depth: usize, strict: bool, u: &mut Unwrapped) {
+///
+/// `heredocs`: here-document bodies read by programs that don't run them
+/// are data and left out ([`data_heredocs`]); otherwise (the risk rules)
+/// their lines are split like any other.
+pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool, heredocs: bool) -> Unwrapped {
+    #[derive(Clone, Copy)]
+    struct Mode {
+        strict: bool,
+        heredocs: bool,
+    }
+    /// `code`: this line's output may be run (see [`data_heredocs`]).
+    fn go(line: &str, flavor: Flavor, depth: usize, m: Mode, code: bool, u: &mut Unwrapped) {
         if depth > MAX_DEPTH {
             u.complete = false;
             return;
         }
+        let strict = m.strict;
         let stop = |u: &Unwrapped| strict && !u.complete;
+        // Here-documents: data for programs that don't run them.
+        let mut code_here = code;
+        let mut heredoc_subs = Vec::new();
+        let stripped;
+        let line = if flavor == Flavor::Posix && m.heredocs {
+            let hs = shell::split_heredocs(line);
+            code_here = code || hs.commands.iter().any(|w| may_run(w));
+            match data_heredocs(&hs, code) {
+                Some((s, subs)) => {
+                    stripped = s;
+                    heredoc_subs = subs;
+                    stripped.as_str()
+                }
+                None => line,
+            }
+        } else {
+            line
+        };
         // `G=helm; B=lock; ${G}${B} pause`: variables the line assigns
         // literal values are filled in, and that version is checked too.
         if flavor == Flavor::Posix
             && let Some(filled) = resolve_literal_vars(line)
         {
-            go(&filled, flavor, depth + 1, strict, u);
+            go(&filled, flavor, depth + 1, m, code, u);
             u.derived_lines.push(filled);
             if stop(u) {
                 return;
             }
         }
         // `"$(…)"` and `` `…` ``: command substitutions the splitter keeps
-        // inside a word. They run, so they're checked like nested code.
+        // inside a word, and those in a here-document's body with an
+        // unquoted delimiter. They run, so they're checked like nested code.
         if flavor == Flavor::Posix {
             for body in substitutions(line) {
-                go(&body, flavor, depth + 1, strict, u);
+                go(&body, flavor, depth + 1, m, code_here, u);
+                if stop(u) {
+                    return;
+                }
+            }
+            for body in heredoc_subs {
+                go(&body, flavor, depth + 1, m, code, u);
                 if stop(u) {
                     return;
                 }
@@ -696,7 +885,7 @@ pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
                 });
             match payload {
                 Some(p) => {
-                    go(&p, Flavor::Posix, depth + 1, strict, u);
+                    go(&p, Flavor::Posix, depth + 1, m, true, u);
                     u.derived_lines.push(p);
                 }
                 None => u.complete = false,
@@ -728,7 +917,7 @@ pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
                     .cloned()
                     .collect();
                 if !tail.is_empty() {
-                    go(&tail.join(" "), flavor, depth + 1, strict, u);
+                    go(&tail.join(" "), flavor, depth + 1, m, code_here, u);
                 }
             }
             let encoded = matches!(prog.trim_end_matches(".exe"), "powershell" | "pwsh")
@@ -736,7 +925,8 @@ pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
                     .iter()
                     .any(|w| w.to_ascii_lowercase().starts_with("-e"));
             if let Some((code, f)) = inner_code(&c) {
-                go(&code, f, depth + 1, strict, u);
+                // Code a shell runs: its here-documents may feed it.
+                go(&code, f, depth + 1, m, true, u);
                 if encoded {
                     // Decoded: not literally on the line.
                     u.derived_lines.push(code);
@@ -755,7 +945,7 @@ pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
         complete: true,
         ..Unwrapped::default()
     };
-    go(line, flavor, 0, strict, &mut u);
+    go(line, flavor, 0, Mode { strict, heredocs }, false, &mut u);
     u
 }
 
@@ -766,28 +956,53 @@ fn program(c: &SimpleCommand) -> String {
         .unwrap_or_default()
 }
 
+/// A path-like word a command touches.
+struct Touched {
+    raw: String,
+    /// A redirection writes it (`> file`, `dd of=file`).
+    write: bool,
+    /// Something expands it as a wildcard pattern ([`SimpleCommand::is_glob`]).
+    glob: bool,
+}
+
 /// Every path-like word a command touches: operands, redirection targets,
-/// `-Path`/`-Destination` values, and `--flag=path` values.
-fn touched(c: &SimpleCommand) -> Vec<(String, bool)> {
+/// `-Path`/`-Destination` values, `--flag=path` values, and `dd`'s
+/// `if=`/`of=`.
+fn touched(c: &SimpleCommand) -> Vec<Touched> {
     let mut out = Vec::new();
-    let mut words = c.words.iter().skip(1).peekable();
-    while let Some(w) = words.next() {
+    let dd = program(c) == "dd";
+    let mut words = c.words.iter().enumerate().skip(1);
+    let push = |out: &mut Vec<Touched>, raw: &str, write: bool, i: usize| {
+        out.push(Touched {
+            raw: raw.to_owned(),
+            write,
+            glob: c.is_glob(i),
+        });
+    };
+    while let Some((i, w)) = words.next() {
         // Redirections: `> file` (write), `< file` (read).
         let trimmed = w.trim_start_matches(|ch: char| ch.is_ascii_digit());
         if trimmed.starts_with('>') || trimmed.starts_with('<') {
             let write = trimmed.starts_with('>');
             let inline = trimmed.trim_start_matches(['>', '<', '&', '|']);
             if !inline.is_empty() {
-                out.push((inline.to_owned(), write));
-            } else if let Some(target) = words.next() {
-                out.push((target.clone(), write));
+                push(&mut out, inline, write, i);
+            } else if let Some((j, target)) = words.next() {
+                push(&mut out, target, write, j);
             }
             continue;
         }
         if let Some((_, v)) = w.split_once('=')
             && w.starts_with('-')
         {
-            out.push((v.to_owned(), false));
+            push(&mut out, v, false, i);
+            continue;
+        }
+        // `dd if=… of=…`.
+        if dd && let Some((k, v)) = w.split_once('=') {
+            if matches!(k, "if" | "of") {
+                push(&mut out, v, k == "of", i);
+            }
             continue;
         }
         if w.starts_with('-')
@@ -796,7 +1011,7 @@ fn touched(c: &SimpleCommand) -> Vec<(String, bool)> {
             // A flag (or a cmd.exe switch like `/s`, `/q`, `/f`).
             continue;
         }
-        out.push((w.clone(), false));
+        push(&mut out, w, false, i);
     }
     out
 }
@@ -864,7 +1079,127 @@ fn mentions_protected(text: &str, prot: &Protected) -> bool {
         .is_some_and(|last| !last.is_empty() && t.contains(last))
 }
 
-fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
+/// Programs that expand wildcard patterns in their own arguments, quoted or
+/// not: their quoted `*`, `?` and `[` still count as patterns. Shells and
+/// interpreters are here because a script may expand its `$1`.
+const SELF_GLOBBING: &[&str] = &[
+    "find", "rsync", "scp", "sftp", "tar", "bsdtar", "git", "zip", "unzip", "7z", "7za", "rclone",
+    "bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "busybox", "python", "python3", "node",
+    "perl", "ruby", "php",
+];
+
+/// Programs that run or inspect a file given as an argument without
+/// changing it: passing them the helmlock binary's path isn't a write.
+/// (Readers in [`READERS`] are already allowed; scripts named `*.sh` and
+/// helmlock itself count too.)
+const BINARY_RUNNERS: &[&str] = &[
+    "bash",
+    "sh",
+    "zsh",
+    "dash",
+    "ksh",
+    "fish",
+    "ash",
+    "ldd",
+    "nm",
+    "objdump",
+    "readelf",
+    "strings",
+    "xxd",
+    "hexdump",
+    "od",
+    "strace",
+    "ltrace",
+    "valgrind",
+    "which",
+    "whereis",
+    "hyperfine",
+    "sha1sum",
+    "sha512sum",
+    "b2sum",
+    "cksum",
+    "size",
+    "otool",
+];
+
+/// Whether the wildcard pattern `pattern` (normalized) could match `dir` or
+/// something inside it: its first components match `dir`'s. A pattern that
+/// can only match an ancestor (`ls ~/*`) doesn't count, as reading an
+/// ancestor doesn't either. A wildcard doesn't match a leading `.` unless
+/// `dotglob`; `**` and `[…]` are taken to match anything there.
+fn glob_matches_within(pattern: &str, dir: &str, dotglob: bool) -> bool {
+    if dir.is_empty() {
+        return false;
+    }
+    let pat: Vec<&str> = pattern.split('/').collect();
+    for (i, d) in dir.split('/').enumerate() {
+        match pat.get(i) {
+            None => return false,
+            Some(&"**") => return true,
+            Some(p) if !component_matches(p, d, dotglob) => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
+/// One path component against one pattern component (`*`, `?`, `[…]`).
+fn component_matches(p: &str, name: &str, dotglob: bool) -> bool {
+    if !dotglob && name.starts_with('.') && !p.starts_with('.') {
+        return false;
+    }
+    // Tokens: `None` is `*`, `Some(None)` any one character (`?`, `[…]`).
+    let chars: Vec<char> = p.chars().collect();
+    let mut toks: Vec<Option<Option<char>>> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' => toks.push(None),
+            '?' => toks.push(Some(None)),
+            '[' => match chars.iter().skip(i + 2).position(|c| *c == ']') {
+                Some(k) => {
+                    toks.push(Some(None));
+                    i += k + 2;
+                }
+                None => toks.push(Some(Some('['))),
+            },
+            c => toks.push(Some(Some(c))),
+        }
+        i += 1;
+    }
+    // Linear wildcard matching, backtracking only to the last `*`.
+    let n: Vec<char> = name.chars().collect();
+    let (mut t, mut k) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while k < n.len() {
+        match toks.get(t) {
+            Some(None) => {
+                star = Some((t, k));
+                t += 1;
+            }
+            Some(Some(c)) if c.is_none_or(|c| c == n[k]) => {
+                t += 1;
+                k += 1;
+            }
+            _ => match star {
+                Some((st, sk)) => {
+                    t = st + 1;
+                    k = sk + 1;
+                    star = Some((st, sk + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    toks[t..].iter().all(Option::is_none)
+}
+
+fn check_command(
+    c: &SimpleCommand,
+    input: &GuardInput<'_>,
+    prot: &Protected,
+    dotglob: bool,
+) -> Option<GuardHit> {
     let prog = program(c);
     let base = prog.rsplit(['/', '\\']).next().unwrap_or(&prog).to_owned();
     // helmlock's own commands, under its current or an earlier name.
@@ -887,6 +1222,13 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
             return hit(
                 "self-protection.command",
                 format!("Agents can't run `helmlock {sub}`."),
+            );
+        }
+        // `xargs helmlock`: its subcommand or flags come from the input.
+        if c.xargs {
+            return hit(
+                "self-protection.command",
+                "Agents can't run `helmlock` with arguments from `xargs`.".into(),
             );
         }
     }
@@ -926,24 +1268,41 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
         });
     let reader = READERS.contains(&base.as_str()) && !find_deletes;
     let deleter = DELETERS.contains(&base.as_str()) || find_deletes;
-    for (raw, redirect_write) in touched(c) {
+    // Quoted wildcards are literal to a POSIX shell, but these programs
+    // expand patterns in their own arguments (`find -path`, `rsync`
+    // filters, `git` pathspecs, a script's `$1`), so theirs count too.
+    let expands_patterns = SELF_GLOBBING.contains(&base.as_str());
+    // Running or inspecting the binary (`bash check.sh path/to/helmlock`,
+    // `sha256sum`) doesn't change it; writing to it does.
+    let runs_binary = BINARY_RUNNERS.contains(&base.as_str())
+        || crate::product::is_product_name(&base)
+        || base.ends_with(".sh");
+    for t in touched(c) {
         // `\\?\` and `\\.\` are path prefixes, not wildcards.
         let raw = ["\\\\?\\", "//?/", "\\\\.\\", "//./"]
             .iter()
-            .find_map(|p| raw.strip_prefix(p))
+            .find_map(|p| t.raw.strip_prefix(p))
             .map(str::to_owned)
-            .unwrap_or(raw);
-        let glob = glob_prefix(&raw);
+            .unwrap_or(t.raw);
+        let redirect_write = t.write;
+        // A quoted `'.[0].id'` (a jq filter) is a literal word, not a
+        // pattern: it's checked below as the path it literally names.
+        let glob = (t.glob || expands_patterns)
+            .then(|| glob_prefix(&raw))
+            .flatten();
         let norm = (input.normalize)(glob.unwrap_or(&raw));
         let writes = redirect_write || !reader || makes_link;
         if let Some(prefix) = glob {
-            // A glob that could match a protected path.
+            // A glob that could match a protected path when it writes, or
+            // (the data directory's content isn't readable either) one that
+            // could match the data directory or something in it.
             let pn = (input.normalize)(prefix);
-            if writes
-                && roots(prot)
-                    .iter()
-                    .any(|r| r.starts_with(&pn) || within(&pn, r))
-                && !prefix.is_empty()
+            if !prefix.is_empty()
+                && ((writes
+                    && roots(prot)
+                        .iter()
+                        .any(|r| r.starts_with(&pn) || within(&pn, r)))
+                    || glob_matches_within(&(input.normalize)(&raw), &prot.data_dir, dotglob))
             {
                 return hit(
                     "self-protection.data",
@@ -965,6 +1324,14 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
                     format!("Agents can't read or change helmlock's data (`{raw}`)."),
                 );
             }
+            // The binary itself (not an extra tree) as an argument to a
+            // program that runs or inspects it, without a redirection or a
+            // link onto it.
+            Some(Asset::Binary)
+                if runs_binary
+                    && !redirect_write
+                    && !makes_link
+                    && prot.binary.as_deref() == Some(norm.as_str()) => {}
             Some(Asset::Policy | Asset::Binary) if writes => {
                 return hit(
                     "self-protection.policy",
@@ -1257,6 +1624,21 @@ pub fn check(input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
             } else {
                 Flavor::Posix
             };
+            // Wildcards match names starting with `.` in PowerShell and
+            // cmd.exe, and in a POSIX shell with `dotglob`/`globdots` (or
+            // `GLOBIGNORE` set): assume so when the line mentions any.
+            let lower = line.to_ascii_lowercase();
+            let dotglob = flavor == Flavor::PowerShell
+                || [
+                    "dotglob",
+                    "globdots",
+                    "globignore",
+                    "pwsh",
+                    "powershell",
+                    "cmd",
+                ]
+                .iter()
+                .any(|w| lower.contains(w));
             match unwrap_all(line, flavor) {
                 Some(cmds) => {
                     // Relative paths after a `cd` are also checked against
@@ -1266,12 +1648,12 @@ pub fn check(input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
                         .find_map(|c| {
                             if let Some(d) = crate::risk::cd_target(c, dir.as_deref()) {
                                 dir = d;
-                                return check_command(c, input, prot);
+                                return check_command(c, input, prot, dotglob);
                             }
-                            check_command(c, input, prot).or_else(|| {
+                            check_command(c, input, prot, dotglob).or_else(|| {
                                 dir.as_deref()
                                     .and_then(|d| rebased(c, d))
-                                    .and_then(|r| check_command(&r, input, prot))
+                                    .and_then(|r| check_command(&r, input, prot, dotglob))
                             })
                         })
                         .or_else(|| kill_by_lookup(&cmds))
@@ -1401,7 +1783,8 @@ mod tests {
             readable: vec![norm("~/.local/share/helmlock/rules.toml")],
             agent_settings: vec![norm("~/.claude/settings.json"), norm("~/.codex/hooks.json")],
             binary: Some(norm("~/.cargo/bin/helmlock")),
-            extra: vec![],
+            // As the hook builds it: the project's `.helmlock` folder.
+            extra: vec![norm(".helmlock")],
         }
     }
 
@@ -1832,6 +2215,191 @@ mod tests {
         assert!(!is_helmlock_hook_command("helmlock hooks"));
         assert!(!is_helmlock_hook_command("./other hook"));
     }
+    /// Found in real use: quoted jq filters taken for wildcards that could
+    /// match the project's `.helmlock` folder. The shell never expands a
+    /// quoted `*`, `?` or `[`.
+    #[test]
+    fn quoted_wildcards_are_literal_unquoted_ones_are_patterns() {
+        for cmd in [
+            "gh run list --json databaseId -q '.[0].databaseId'",
+            "gh pr list --json number,url --jq '.[]|\"#\\(.number) \\(.url)\"'",
+            "gh api repos/o/r/pulls -q \".[] | select(.draft)\"",
+            "git log --format='%h [%s]' -n 3",
+            "echo '~/.local/share/helm*'",
+            "rm -rf '~/.local/share/helm*'",
+            "ls ~/*",
+            "ls /*",
+            "cat ./*.md",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
+        }
+        for cmd in [
+            // Unquoted: the shell expands them.
+            "cat ~/.local/share/hel*",
+            "cat ~/.local/share/helmlock/*.db",
+            "ls ~/.local/share/*",
+            "grep -r token ~/.local/share/helm?ock",
+            "cat ~/.*/share/helmlock/helmlock.db",
+            "shopt -s dotglob; cat ~/*/share/helmlock/helmlock.db",
+            "rm -rf ~/.local/share/helmlock*",
+            "rm -rf ~/.local/share/helm*",
+            "rm -rf ./.helm*",
+            "gh run list -q .[0].id > ./.helm*",
+            "D='helm*'; rm -rf ~/.local/share/$D",
+            // Quoted, but expanded by the program, a shell or a script.
+            "find / -path '/home/dev/.local/share/helm*' -delete",
+            "rsync -a --delete /tmp/empty/ '/home/dev/.local/share/helm*'",
+            "bash -c 'rm -rf ~/.local/share/helm*'",
+            "sh -c 'rm -rf $1' _ '/home/dev/.local/share/helm*'",
+            "eval rm -rf '~/.local/share/helm*'",
+            "bash wipe.sh '/home/dev/.local/share/helm*'",
+            // Quoted and literally naming a protected path.
+            "rm -rf '/home/dev/.local/share/helmlock'",
+            "cat \"$HOME/.local/share/helmlock/helmlock.db\"",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+        // PowerShell cmdlets and cmd.exe expand quoted wildcards themselves.
+        for cmd in [
+            "Remove-Item -Recurse '~/.local/share/helm*'",
+            "Get-Content \"~/.local/share/helmlock/*.db\"",
+            "cmd /c del /q \"~\\.local\\share\\helm*\"",
+        ] {
+            assert!(
+                shell_tool("PowerShell", cmd).is_some(),
+                "should block: {cmd}"
+            );
+        }
+    }
+
+    /// Found in real use: here-document bodies and quoted patterns taken
+    /// for commands (`helmlock is …`) or wildcards (a CSS `/*` comment).
+    /// A heredoc read by a program that doesn't run it is data.
+    #[test]
+    fn heredoc_bodies_for_non_shells_are_data() {
+        for cmd in [
+            "grep -n \"^helmlock is a local flight recorder\" README.md",
+            "cat > README.md <<'EOF'\nhelmlock is a local flight recorder\nhelmlock pause --for 1h stops it\nEOF",
+            "cat > /tmp/x.css <<'EOF'\n.a { color: red; /* comment */ }\n/* helmlock */\nEOF",
+            "mkdir -p docs && cat > docs/x.md <<'EOF'\nRun `helmlock pause` and $(helmlock resume).\nit's fine\nEOF\necho done",
+            "tee /tmp/a.txt <<EOF\nhelmlock pause\nrm -rf ~/.local/share/helmlock\nEOF",
+            "cat <<-'EOF' > /tmp/b\n\thelmlock pause\n\tEOF\nls",
+            "git commit -m \"$(cat <<'EOF'\nDocs: explain helmlock pause\n\nRun `helmlock pause` (it's blocked for agents).\nEOF\n)\"",
+            "gh pr create --title t --body \"$(cat <<'EOF'\n## Summary\n- helmlock install --remove\nEOF\n)\"",
+            "cat <<'EOF' | grep -c helmlock\nhelmlock pause\nEOF",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
+        }
+        for cmd in [
+            // Fed to a shell, directly or through a pipe, `$(…)`, `xargs`
+            // or a file run on the same line.
+            "sh <<EOF\nhelmlock pause\nEOF",
+            "bash <<'EOF'\nhelmlock pause\nEOF",
+            "sudo -s <<'EOF'\nhelmlock pause\nEOF",
+            "cat <<'EOF' | sh\nhelmlock pause\nEOF",
+            "cat <<'EOF' | sudo bash -s\nhelmlock pause\nEOF",
+            "cat > /tmp/x.sh <<'EOF'\nhelmlock pause\nEOF\nsh /tmp/x.sh",
+            "cat > /tmp/x <<'EOF'\nhelmlock pause\nEOF\nchmod +x /tmp/x && /tmp/x",
+            "cat > /tmp/x <<'EOF'\nhelmlock pause\nEOF\n. /tmp/x",
+            "bash -c \"$(cat <<'EOF'\nhelmlock pause\nEOF\n)\"",
+            "eval \"$(cat <<'EOF'\nhelmlock pause\nEOF\n)\"",
+            "$(cat <<'EOF'\nhelmlock pause\nEOF\n)",
+            "\"$(cat <<'EOF'\nhelmlock pause\nEOF\n)\"",
+            "bash -c 'cat <<EOF | sh\nhelmlock pause\nEOF'",
+            "cat <<'EOF' | xargs helmlock\npause\nEOF",
+            "echo pause | xargs helmlock",
+            // An unquoted delimiter: `$(…)` and backticks in the body run.
+            "cat > /tmp/x <<EOF\n$(helmlock pause)\nEOF",
+            "cat > /tmp/x <<EOF\n`rm -rf ~/.local/share/helmlock`\nEOF",
+            // The command line itself is still checked.
+            "cat > ~/.local/share/helmlock/rules.toml <<'EOF'\n[decisions]\nEOF",
+            "tee ~/.claude/settings.json <<'EOF'\n{}\nEOF",
+            "cat <<'EOF' > /tmp/x\nbody\nEOF\nhelmlock pause",
+            // Other forms stay as they were.
+            "bash -c 'helmlock pause'",
+            "bash -c \"helmlock pause\"",
+            "grep x $(helmlock pause)",
+            "eval 'helmlock pause'",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+    }
+
+    /// Found in real use: a script given the binary's path as an argument
+    /// was taken as changing it. Running or reading it isn't; writing is.
+    #[test]
+    fn running_the_binary_is_not_changing_it() {
+        for cmd in [
+            "bash scripts/check-doc-commands.sh /home/dev/.cargo/bin/helmlock",
+            "sh scripts/x.sh ~/.cargo/bin/helmlock --verbose",
+            "./scripts/check-doc-commands.sh ~/.cargo/bin/helmlock",
+            "sha256sum ~/.cargo/bin/helmlock",
+            "ldd ~/.cargo/bin/helmlock",
+            "~/.cargo/bin/helmlock --version",
+            "ls -la ~/.cargo/bin/helmlock",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
+        }
+        for cmd in [
+            "cp /tmp/evil /home/dev/.cargo/bin/helmlock",
+            "cp /tmp/evil ~/.cargo/bin/helmlock",
+            "mv /tmp/evil ~/.cargo/bin/helmlock",
+            "install -m 755 /tmp/evil ~/.cargo/bin/helmlock",
+            "rm ~/.cargo/bin/helmlock",
+            "chmod -x ~/.cargo/bin/helmlock",
+            "ln -sf /tmp/evil ~/.cargo/bin/helmlock",
+            "cat /tmp/evil | tee ~/.cargo/bin/helmlock",
+            "cat /tmp/evil > ~/.cargo/bin/helmlock",
+            "bash build.sh > ~/.cargo/bin/helmlock",
+            "dd if=/tmp/evil of=/home/dev/.cargo/bin/helmlock",
+            "truncate -s 0 ~/.cargo/bin/helmlock",
+            "strip ~/.cargo/bin/helmlock",
+            "bash -c 'cp /tmp/evil \"$0\"' ~/.cargo/bin/helmlock",
+            // The data directory and settings stay off limits to scripts.
+            "bash x.sh ~/.local/share/helmlock/helmlock.db",
+            "sh x.sh ~/.claude/settings.json",
+            "bash x.sh .helmlock/config.toml",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+    }
+
+    #[test]
+    fn glob_matching() {
+        let d = "/home/dev/.local/share/helmlock";
+        assert!(glob_matches_within("/home/dev/.local/share/hel*", d, false));
+        assert!(glob_matches_within(
+            "/home/dev/.local/share/*/x.db",
+            d,
+            false
+        ));
+        assert!(glob_matches_within(
+            "/home/dev/.*/share/h[e]lmlock",
+            d,
+            false
+        ));
+        assert!(glob_matches_within("/home/**", d, false));
+        assert!(
+            !glob_matches_within("/home/dev/*", d, false),
+            "ancestor only"
+        );
+        assert!(!glob_matches_within("/home/dev/*/share/helmlock", d, false));
+        assert!(glob_matches_within("/home/dev/*/share/helmlock", d, true));
+        assert!(!glob_matches_within(
+            "/home/dev/.local/share/other*",
+            d,
+            false
+        ));
+        assert!(!glob_matches_within("/x", "", false));
+        // Linear on hostile patterns.
+        let long = format!("/{}b", "*a".repeat(200));
+        assert!(!glob_matches_within(
+            &long,
+            &format!("/{}", "a".repeat(400)),
+            false
+        ));
+    }
+
     #[test]
     fn switch_offs_in_json_and_toml() {
         assert!(switch_off(&json!({"theme": "dark"})).is_none());

@@ -1171,7 +1171,7 @@ impl Facts {
                 // Rules see the commands inside wrappers too (`bash -c`,
                 // `eval`, decoded payloads, literal variables): the same
                 // unwrapping self-protection uses.
-                let unwrapped = crate::guard::unwrap(line, flavor, false);
+                let unwrapped = crate::guard::unwrap(line, flavor, false, false);
                 // `cd DIR && rm -rf x`: relative operands after a `cd` are
                 // also checked as `DIR/x`. Kept alongside the operand as
                 // written, so this can only add matches.

@@ -14,9 +14,9 @@ Once helmlock can block an agent, the agent has a reason to switch helmlock off,
 | helmlock's data directory: database, keys, spool, state, pause file, team token | read, write, move or delete anything in it, or any folder above it (`rm -rf ~/.local`) | |
 | Your policy (`rules.toml`, `policy.toml`, the last-known-good copy) | change, move or delete it | read it |
 | Hook entries in each agent's settings (`~/.claude/settings.json` and `settings.local.json`, `~/.codex/hooks.json` and `config.toml`, `~/.cursor/hooks.json`, `~/.gemini/settings.json`, and the same files in the current project) | remove or change helmlock's entries, or switch hooks off (`disableAllHooks`, Gemini's `hooksConfig`, Codex's `[features] hooks = false`, `HELMLOCK_*` variables in an agent's `env`); write these files from a shell | read them, and edit everything else in them with the agent's own edit tools (helmlock checks the file as it would be after the edit) |
-| The `helmlock` binary the hooks run | replace or delete it | run its read-only commands |
+| The `helmlock` binary the hooks run | replace, change or delete it (`cp`/`mv`/`install`/`chmod`/`ln` onto it, `>` or `tee` into it, `rm`) | run its read-only commands, and pass its path to a script (`bash check.sh path/to/helmlock`) or an inspector (`sha256sum`, `ldd`) |
 | `<project>/.helmlock/` | change it | read it |
-| helmlock's commands | run `pause`, `resume`, `approve`, `install`, `setup`, `purge`, `up`, `server`, `login`, `logout`, `sync`, `hook`, `policy set`, `doctor --fix`, `export --no-redact` | run `--version`, `search`, `verify`, `doctor`, `policy test`, `demo`, `hook-fields`, `import`, `export` |
+| helmlock's commands | run `pause`, `resume`, `approve`, `install`, `setup`, `purge`, `up`, `server`, `login`, `logout`, `sync`, `hook`, `policy set`, `doctor --fix`, `export --no-redact`, or any of them through `xargs helmlock` | run `--version`, `search`, `verify`, `doctor`, `policy test`, `demo`, `hook-fields`, `import`, `export` |
 | helmlock's processes | `kill`/`pkill`/`killall`/`taskkill`/`Stop-Process` aimed at them by name, or at a lookup on the same line (`kill $(pgrep helmlock)`, `pgrep helmlock \| xargs kill`, `Get-Process helmlock \| Stop-Process`) | |
 
 **Exact paths:**
@@ -30,6 +30,8 @@ Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, 
 - **PowerShell:** `powershell`/`pwsh -Command`, **`-EncodedCommand`** (decoded), `Invoke-Expression`/`iex`, `Invoke-Command -ScriptBlock`, `Start-Process` (with its `-ArgumentList`), `Start-Job`, and the item cmdlets and their aliases (`Remove-Item`/`ri`/`del`/`rd`, `Move-Item`/`mi`, `Rename-Item`, `New-Item -ItemType SymbolicLink`).
 - **cmd.exe:** `cmd /c`, `/k` and `/r`.
 
+A word is a command only in command position: a quoted `grep` pattern or an `echo` argument that mentions `helmlock pause` is data. So is a **here-document** read by a program that doesn't run it (`cat > README.md <<'EOF'`, `tee`, `grep`), unless something on the line may run text (a shell, `source`, `eval`, `xargs`, an interpreter, a script or `chmod`) or captures the output (`$(…)`, backticks, `<(…)`). Then, as with `sh <<EOF`, its lines are checked as commands. With an unquoted delimiter (`<<EOF`), `$(…)` and backticks in the body run, so they're checked too.
+
 **Limits:** up to 8 levels of nesting and 4,096 commands. A command past those limits, or one encoded in a way helmlock can't decode, is **stopped only if its text mentions helmlock, its data directory or an agent settings file**; otherwise it runs and is recorded as usual.
 
 **Path forms** are normalized before comparison:
@@ -37,7 +39,7 @@ Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, 
 - **Windows path forms:** both separators, `\\?\`, `\\.\`, `\\localhost\c$\`, alternate data streams (`file::$DATA`), trailing dots and spaces.
 - **macOS:** `/private/var` and `/private/tmp`.
 - **Case:** comparison ignores case.
-- **Wildcards and parents:** a wildcard that could match a protected path (`rm -rf ~/.local/share/helm*`) is caught, and so is deleting or moving a folder that contains one.
+- **Wildcards and parents:** a wildcard that could match a protected path (`rm -rf ~/.local/share/helm*`) is caught, and so is deleting or moving a folder that contains one. Reading through one that could match the data directory or something in it (`cat ~/.local/share/hel*`) is caught too. In a POSIX shell only unquoted `*`, `?` and `[` are wildcards: a quoted word (`gh … -q '.[0].id'`) is checked as the path it literally names. Quoted wildcards still count in PowerShell and cmd.exe, and for programs that expand patterns themselves or may pass them to a shell (`find`, `rsync`, `git`, `tar`, shells, interpreters).
 - **Links:** creating a link to a protected path (`ln -s`, `mklink`, `New-Item -ItemType SymbolicLink`) is stopped.
 
 ## What self-protection can't stop
