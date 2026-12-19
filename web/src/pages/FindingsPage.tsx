@@ -49,8 +49,10 @@ const FILTER = "w-full sm:w-[calc(50%-0.25rem)] lg:w-auto lg:min-w-0 lg:max-w-64
 /**
  * Every finding, as a sortable table. Filters (severity, rule, control,
  * time window) live in the URL so links from the overview land filtered.
+ * `simulate: false` (the team server) leaves out the policy simulator, whose
+ * endpoint is local only.
  */
-export function FindingsPage() {
+export function FindingsPage({ simulate = true }: { simulate?: boolean } = {}) {
   const params = useSearchParams();
   const filters = parseFindingFilters(params);
   const [sort, setSort] = useState<{ by: FindingSort; dir: SortDir }>({ by: "severity", dir: "desc" });
@@ -112,7 +114,7 @@ export function FindingsPage() {
           </p>
         ) : null}
         {/* The policy simulator (C6): what this rule would have done if it decided. */}
-        {filters.rule ? (
+        {filters.rule && simulate ? (
           <div className="overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-border">
             <WhatIf key={filters.rule} rule={filters.rule} />
           </div>
