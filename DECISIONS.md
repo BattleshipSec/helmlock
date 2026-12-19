@@ -1320,3 +1320,7 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **`--expect-key`** accepts a key id, a full fingerprint or the public key (or a file holding one). Without it, the output calls the bundle self-attested and prints the fingerprint. The CLI's `helmlock evidence verify` takes the same flag; `verify.html` has a text box.
      - **Releases:** `crates/verify` has `[package.metadata.dist] dist = true` with shell and PowerShell installers only (the workspace's npm installer is `helmlock`'s). Regenerating the release workflow produced no change: dist's CI is app-agnostic.
      - **No new dependencies.**
+
+## Team projects match a recorded repository (2026-12-19)
+
+190. **Sessions record their git repository at import, so team projects work.** Projects (`add-project --git-repo`) match `sessions.git_repo`, but nothing ever set it, so a project's members never saw anyone else's sessions. The importer now reads the `origin` remote of the git checkout containing the session's project directory (walking up, following a worktree's `gitdir`/`commondir`) and stores it as `host/path`, with scheme, credentials, port, query and `.git` removed, so no token in a remote URL is synced. Parsing is pure (`helmlock_core::git`); the store reads at most `.git` and one config file per project directory, only for absolute paths. The first value wins, like `project_path`. Sessions imported before this keep no repository until they get new records. No new dependencies.

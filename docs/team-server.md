@@ -44,7 +44,7 @@ helmlock server run --listen 127.0.0.1:8080 --public-url https://helmlock.exampl
 ```
 
 - **TLS:** put a TLS-terminating reverse proxy (Caddy, nginx, a cloud load balancer) in front, and pass its URL as `--public-url`. The server listens on plain HTTP and refuses state-changing requests from any other origin.
-- **Projects:** `add-project --org acme --id web --name Web --git-repo github.com/acme/web`, then `add-project-member`, lets a member see everyone's sessions in that repository.
+- **Projects:** `add-project --org acme --id web --name Web --git-repo github.com/acme/web`, then `add-project-member`, lets a member see everyone's sessions in that repository. A session's repository is its project directory's `origin` remote as `host/path` (`https://github.com/acme/web.git` and `git@github.com:acme/web.git` are both `github.com/acme/web`), recorded on the laptop when the session is first imported.
 - **Access log:** `helmlock server access-log --org acme`, or `GET /api/v1/access-log` as an owner or admin.
 
 ## Who sees what
