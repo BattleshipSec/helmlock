@@ -24,7 +24,7 @@
 | `discover [--json]` | AI agents on this machine, which are running, their MCP servers, and whether helmlock's hooks are in place (read-only). |
 | `skills [--project DIR] [--json] [--all]` | Scan the agent extensions on this machine and in a project (skills, slash commands, subagents, plugins, Cursor rules, MCP configurations) for risky commands, obfuscation and injection-like text, and list what's new or changed since the last scan (read-only, no network). |
 | `evidence export --session ID\|--days N` / `evidence verify FILE` | A signed evidence bundle, verifiable offline with `helmlock-verify` or `crates/verify/verify.html` ([docs/evidence-format.md](evidence-format.md)). |
-| `canary add [--kind aws\|env\|ssh\|npm] [--path P]` / `list` / `remove ID` | Write a decoy credential file (never over an existing one): reading or sending it is a critical finding. `remove` deletes the file only if it is unchanged. |
+| `canary add [--kind aws\|env\|ssh\|npm] [--path P]` / `canary list` / `canary remove ID` | Write a decoy credential file (never over an existing one): reading or sending it is a critical finding. `remove` deletes the file only if it is unchanged. |
 | `hook-fields [--agent X]` | List the event and field names (never values) helmlock received from an agent's hooks; safe to share. |
 | `sinks list\|test ID\|flush` | SIEM export: delivery state, a test event, or deliver now ([docs/siem.md](siem.md)). |
 | `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](team-server.md)). `server policy push` and `server exemptions` manage an organization's signed policy ([docs/team-policy.md](team-policy.md)). |
