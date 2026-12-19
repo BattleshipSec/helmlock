@@ -1275,3 +1275,12 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **`preact` and `nuxt`** joined the popular-package list (they were flagged as look-alikes of `react` and `next`).
      - **Symlinked skills:** `helmlock skills` follows symlinks, with a depth limit against link loops.
      Each has a regression test.
+
+## Pre-launch bug bash (2026-12-19)
+
+186. **A pre-launch bug bash: robustness tests, a docs-examples check, wider end-to-end tests, and `@axe-core/playwright`.** Findings and their state are in `docs/bugs.md`.
+     - **Robustness instead of cargo-fuzz here:** the dev container has no nightly toolchain or cargo-fuzz, so `crates/cli/tests/robustness.rs` feeds mutated synthetic seeds (byte flips, truncations, splices, and structure-aware JSON edits) through the same entry points as `fuzz/`, plus the hook input parsers, the evidence verifier, the text detectors and a full `helmlock import`. Each target runs for `HELMLOCK_FUZZ_SECS` (default 1 s, so `cargo test` stays quick); `HELMLOCK_FUZZ_SEED` replays a run. A small xorshift generator, so no new crate. The `fuzz/` targets stay for real coverage-guided runs.
+     - **`scripts/check-doc-commands.sh`** runs in CI (Linux): every `helmlock ...` line in a fenced block of `README.md` and `docs/*.md` (plans and milestone history excluded) must name real subcommands and flags; the ones safe offline run, in document order, against a throwaway data directory and `HOME`. The README's command table is parse-checked too.
+     - **Scale check:** `crates/cli/examples/gen_history.rs` writes a synthetic history (5,000 sessions by default) and `scripts/perf-check.sh` times the import and the endpoints the UI loads. Not in CI (it takes minutes); run it before a release.
+     - **`@axe-core/playwright` (devDependency, test only):** `web/e2e/pages.e2e.ts` runs axe on every page in the fixtures, empty, demo and team states and fails on serious or critical WCAG 2 A/AA violations. Writing these checks by hand would mean re-implementing axe's rules; it's the standard engine, maintained by Deque, and only runs in the CI end-to-end job (never shipped). axe-core is MPL-2.0, which is fine for a test tool. Colour contrast is only reported (as a test annotation) until a first CI run confirms the new palette passes; then it should gate too.
+     - **The end-to-end team state** uses a disposable Postgres service in the e2e job, like the postgres job's.
