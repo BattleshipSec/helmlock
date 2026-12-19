@@ -108,7 +108,7 @@ const local = [
 
 for (const { state, login, sessions } of local) {
   test(`${state}: every page renders with no console error, failed request or a11y violation`, async ({ browser }) => {
-    const page = await browser.newPage();
+    const page = await (await browser.newContext()).newPage();
     const problems = watch(page);
     await page.goto(login());
     await expect(page.getByRole("heading", { name: "Security overview" })).toBeVisible();
@@ -128,7 +128,7 @@ for (const { state, login, sessions } of local) {
 test("team: sign in, then every page renders with no console error, failed request or a11y violation", async ({ browser }) => {
   const base = process.env.HELMLOCK_E2E_TEAM_BASE;
   test.skip(!base, "no team server (set HELMLOCK_E2E_PG_URL to a disposable Postgres database)");
-  const page = await browser.newPage();
+  const page = await (await browser.newContext()).newPage();
   const problems = watch(page);
   await page.goto(`${base}/`);
   const form = page.getByRole("form", { name: "Sign in" });
@@ -199,7 +199,14 @@ test.describe("keyboard", () => {
     await page.keyboard.press("Control+k");
     await dialog.getByRole("textbox", { name: "Command" }).fill("failing build");
     await expect(dialog.getByRole("option", { name: /Fix the failing build/ })).toBeVisible();
+    // Enter runs the first entry: a search for what was typed.
     await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/search\?q=failing/);
+    await expect(dialog).toBeHidden();
+    // Choosing the session jumps to it.
+    await page.keyboard.press("Control+k");
+    await dialog.getByRole("textbox", { name: "Command" }).fill("failing build");
+    await dialog.getByRole("option", { name: /Fix the failing build/ }).click();
     await expect(page).toHaveURL(/\/sessions\/sess-normal/);
     await expect(dialog).toBeHidden();
   });

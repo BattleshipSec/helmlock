@@ -24,6 +24,8 @@ shopt -s nullglob
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bin="${1:-${HELMLOCK_BIN:-$root/target/debug/helmlock}}"
+# Absolute, so it still works after the script changes directory.
+[[ "$bin" = /* ]] || bin="$PWD/$bin"
 if [[ ! -x "$bin" ]]; then
     echo "check-doc-commands: no helmlock binary at $bin (build it with cargo build -p helmlock)" >&2
     exit 2
