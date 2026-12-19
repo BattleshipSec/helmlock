@@ -4,6 +4,8 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
 ### Added
 - **The demo shows recording live.** `helmlock demo` loads its history, then plays the "Add Stripe checkout" session one transcript line every 1.5 seconds, starting a few seconds after launch. The open UI updates as it arrives, and the critical "secret sent after possible prompt injection" finding appears the moment the agent sends the key.
 

@@ -37,7 +37,7 @@ helmlock is a local flight recorder for AI coding agents. It records every promp
 
 It works alongside a sandbox: the sandbox limits what an agent can do, helmlock shows what it did, and can stop the actions you choose before they run. No account, no telemetry; nothing leaves your machine.
 
-> **0.3.0 is out.** [Release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.3.0)
+> **0.3.1 is out.** [Release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.3.1)
 ## Why helmlock?
 
 - **See what your agents actually did:** one timeline across every agent, with the exact moment behind each finding.
