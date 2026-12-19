@@ -46,6 +46,7 @@ It works alongside a sandbox: the sandbox limits what an agent can do, helmlock 
 - **See what your agents actually did:** one timeline across every agent, with the exact moment behind each finding.
 - **Know when a secret leaves:** a secret read in one step and sent somewhere in another is caught, tracked by fingerprint, never stored.
 - **Evidence you can verify:** a tamper-evident log and signed evidence bundles anyone can check offline.
+- **Your data stays yours:** local only; delete a session or a project with `helmlock forget`, or keep only the last N days with `helmlock retention` ([privacy](docs/privacy.md#deleting-data)).
 - **Measured, not guessed:** every rule is tested against attacks and look-alikes, with misses and false positives published ([detection](docs/detection.md)).
 
 ## Features

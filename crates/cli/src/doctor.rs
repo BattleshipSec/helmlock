@@ -113,6 +113,40 @@ fn data_dir_checks(dir: &DataDir, out: &mut Vec<Check>) {
     )));
 }
 
+/// Megabytes, one decimal.
+pub fn mb(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+}
+
+/// Disk space used, and the retention setting.
+fn storage_check(dir: &DataDir, store: &Store) -> Check {
+    let retention = match helmlock_store::retention::keep_days(dir) {
+        Ok(Some(d)) => format!("sessions are kept for {d} days"),
+        Ok(None) => "sessions are kept until you delete them".to_owned(),
+        Err(e) => {
+            return fail(
+                format!("Retention setting can't be read: {e}"),
+                "Fix it, or reset it with `helmlock retention --off`.",
+            );
+        }
+    };
+    match helmlock_store::forget::storage(store.conn(), dir) {
+        Ok(s) => ok(format!(
+            "Storage: {} ({} database, of which {} free for reuse; {} spool; {} of stored content in {} blobs); {retention}",
+            mb(s.total_bytes()),
+            mb(s.database_bytes),
+            mb(s.free_bytes),
+            mb(s.spool_bytes),
+            mb(s.blob_bytes),
+            s.blobs
+        )),
+        Err(e) => warn(
+            format!("Storage use can't be measured: {e}"),
+            "Run `helmlock verify` to check the database.",
+        ),
+    }
+}
+
 fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     if !dir.db_path().exists() {
         out.push(warn(
@@ -138,6 +172,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     out.push(ok(format!(
         "Database: {sessions} sessions, {events} events"
     )));
+    out.push(storage_check(dir, &store));
     let reasons: Vec<(String, i64)> = store
         .conn()
         .prepare("SELECT reason, count(*) FROM quarantine GROUP BY reason ORDER BY count(*) DESC LIMIT 5")
@@ -157,7 +192,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     }
     let last: Vec<(String, i64)> = store
         .conn()
-        .prepare("SELECT source, max(ts) FROM ledger GROUP BY source ORDER BY source")
+        .prepare("SELECT source, max(ts) FROM ledger WHERE source <> 'forget' GROUP BY source ORDER BY source")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .unwrap_or_default();
     if last.is_empty() {

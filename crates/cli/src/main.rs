@@ -13,6 +13,7 @@ mod demo;
 mod discover;
 mod doctor;
 mod evidence;
+mod forget;
 mod install;
 mod integrity;
 mod login;
@@ -207,6 +208,31 @@ enum Command {
         /// Skip the confirmation prompt.
         #[arg(long)]
         yes: bool,
+    },
+    /// Delete one session, or every session recorded in a project directory,
+    /// from helmlock's data (a signed note of the deletion keeps `verify`
+    /// meaningful). Your agent's transcripts are not touched.
+    Forget {
+        /// The session id (shown in the UI and by `helmlock search`).
+        #[arg(long, conflicts_with = "project", required_unless_present = "project")]
+        session: Option<String>,
+        /// The project directory, as the agent saw it.
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Show or set how long sessions are kept (`config.toml` in the data
+    /// directory). Older sessions are deleted when `helmlock up` starts and
+    /// daily while it runs.
+    Retention {
+        /// Keep sessions for this many days (1 to 36500).
+        #[arg(long, conflicts_with = "off")]
+        days: Option<u32>,
+        /// Keep sessions until you delete them (the default).
+        #[arg(long)]
+        off: bool,
     },
     /// Launch with realistic synthetic sessions (no real data) for demos and screenshots.
     Demo {
@@ -425,6 +451,12 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Doctor { managed: true, .. } => managed::doctor(),
         Command::Doctor { settings, fix, .. } => doctor_cmd(settings, fix),
         Command::Purge { yes } => purge_cmd(yes),
+        Command::Forget {
+            session,
+            project,
+            yes,
+        } => forget::forget_cmd(session, project, yes),
+        Command::Retention { days, off } => forget::retention_cmd(days, off),
         Command::Demo { port, no_open } => demo_cmd(port, no_open),
         Command::Server { cmd } => server::run(cmd),
         Command::Login { server, name } => login::login(&server, name),
@@ -764,6 +796,12 @@ fn verify_cmd() -> anyhow::Result<ExitCode> {
         "Checked {} ledger records and {} stored blobs, and {} signed checkpoints.",
         report.records, report.blobs_checked, report.checkpoints
     );
+    if report.deletions > 0 && report.problem.is_none() {
+        println!(
+            "{} signed deletion records cover {} forgotten sessions: {} stored contents and {} sealed rows were deleted on purpose (pruned, not tampering).",
+            report.deletions, report.sessions_forgotten, report.blobs_pruned, report.rows_pruned
+        );
+    }
     if report.problem.is_none() {
         println!(
             "{} sealed rows (findings per event, decisions, approvals, integrity events) match the ledger{}.",
@@ -1380,6 +1418,8 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         println!("Also recording: {}.", found.join(", "));
     }
     import_all(&mut store, &mut adapter, &mut spool, &mut others)?;
+    let mut retention = forget::Retention::new();
+    retention.tick(&mut store, &dir);
 
     // Team sync only after `helmlock login`; local use never contacts anyone.
     if let Some(team) = login::spawn_background_sync(dir.db_path()) {
@@ -1509,6 +1549,7 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         if !adopted.is_empty() {
             println!("Also recording: {}.", adopted.join(", "));
         }
+        retention.tick(&mut store, &dir);
         let mut writer = IngestWriter::new(&mut store);
         // The spool first: hooks arrive before the transcript catches up.
         let result = spool.poll(&mut writer).and_then(|mut s| {

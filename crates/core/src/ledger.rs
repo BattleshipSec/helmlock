@@ -149,6 +149,95 @@ pub fn key_id(key: &VerifyingKey) -> String {
     sha256_hex(key.as_bytes())[..16].to_owned()
 }
 
+/// `source` of a ledger record that states a deliberate deletion.
+pub const FORGET_SOURCE: &str = "forget";
+
+/// A signed statement that the user (or the local retention setting)
+/// deleted sessions on purpose. Chained as the raw blob of a `forget`
+/// ledger record: `verify` then treats the content of those sessions'
+/// earlier records, and their sealed rows, as pruned rather than tampered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Forgetting {
+    pub v: u64,
+    pub chain_id: String,
+    /// `user` (`helmlock forget`) or `retention`.
+    pub reason: String,
+    /// The forgotten session ids, sorted.
+    pub sessions: Vec<String>,
+    /// Ledger records of those sessions whose content was deleted.
+    pub records: u64,
+    /// Blobs deleted (content nothing else referenced).
+    pub blobs: u64,
+    pub time: i64,
+    pub key_id: String,
+    /// Ed25519 signature (hex) over [`Forgetting::signed_bytes`].
+    pub sig: String,
+}
+
+impl Forgetting {
+    /// The canonical bytes covered by `sig`.
+    pub fn signed_bytes(&self) -> Result<String, JcsError> {
+        jcs::canonicalize(&json!({
+            "v": self.v,
+            "chain_id": self.chain_id,
+            "reason": self.reason,
+            "sessions": self.sessions,
+            "records": self.records,
+            "blobs": self.blobs,
+            "time": self.time,
+            "key_id": self.key_id,
+        }))
+    }
+
+    /// Build and sign a deletion record.
+    pub fn sign(
+        key: &SigningKey,
+        chain_id: &str,
+        reason: &str,
+        mut sessions: Vec<String>,
+        counts: (u64, u64),
+        time: i64,
+    ) -> Result<Self, JcsError> {
+        sessions.sort();
+        sessions.dedup();
+        let mut f = Forgetting {
+            v: 1,
+            chain_id: chain_id.to_owned(),
+            reason: reason.to_owned(),
+            sessions,
+            records: counts.0,
+            blobs: counts.1,
+            time,
+            key_id: key_id(&key.verifying_key()),
+            sig: String::new(),
+        };
+        f.sig = hex::encode(key.sign(f.signed_bytes()?.as_bytes()).to_bytes());
+        Ok(f)
+    }
+
+    /// The canonical JSON stored as the record's blob (signature included).
+    pub fn canonical(&self) -> Result<String, JcsError> {
+        jcs::canonicalize(&serde_json::to_value(self).unwrap_or(Value::Null))
+    }
+
+    /// Check the signature against `key`.
+    pub fn verify_signature(&self, key: &VerifyingKey) -> bool {
+        let Ok(bytes) = hex::decode(&self.sig) else {
+            return false;
+        };
+        let Ok(arr) = <[u8; 64]>::try_from(bytes.as_slice()) else {
+            return false;
+        };
+        let Ok(payload) = self.signed_bytes() else {
+            return false;
+        };
+        self.key_id == key_id(key)
+            && key
+                .verify(payload.as_bytes(), &Signature::from_bytes(&arr))
+                .is_ok()
+    }
+}
+
 /// A signing key from a 32-byte seed (the store generates the seed with the
 /// OS CSPRNG and keeps it in a private file).
 pub fn signing_key_from_seed(seed: &[u8; 32]) -> SigningKey {
@@ -420,6 +509,20 @@ mod tests {
             witnessed.verify_signature(&key.verifying_key()),
             "witnesses are unsigned"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn forgetting_is_signed_and_tamper_evident() -> Result<(), JcsError> {
+        let key = signing_key_from_seed(&[7u8; 32]);
+        let f = Forgetting::sign(&key, "c", "user", vec!["b".into(), "a".into()], (3, 2), 5)?;
+        assert_eq!(f.sessions, vec!["a".to_owned(), "b".to_owned()]);
+        assert!(f.verify_signature(&key.verifying_key()));
+        let mut edited = f.clone();
+        edited.sessions.push("c".into());
+        assert!(!edited.verify_signature(&key.verifying_key()));
+        let other = signing_key_from_seed(&[8u8; 32]);
+        assert!(!f.verify_signature(&other.verifying_key()));
         Ok(())
     }
 }

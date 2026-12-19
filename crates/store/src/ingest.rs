@@ -163,6 +163,18 @@ impl<'a> IngestWriter<'a> {
             return Err(Error::Ledger("this store is read-only".into()));
         }
         self.begin()?;
+        // A session the user forgot stays forgotten, even while its
+        // transcript is still on disk (nothing of it is stored or chained).
+        let session = obs
+            .session
+            .as_ref()
+            .map(|s| s.id.as_str())
+            .or_else(|| obs.events.first().map(|e| e.session_id.as_str()));
+        if let Some(id) = session
+            && crate::forget::is_forgotten(self.conn, id)?
+        {
+            return Ok(());
+        }
         let raw_hash = helmlock_core::ids::sha256_hex(&obs.raw.bytes);
         put_blob(self.conn, &raw_hash, &obs.raw.bytes)?;
         // Event model v2: derive trace/span/surface/context, then validate

@@ -227,6 +227,11 @@ pub enum Problem {
         records: u64,
     },
     NoPublicKey,
+    /// A deletion record whose signature or content doesn't check out.
+    BadDeletion {
+        seq: u64,
+        reason: &'static str,
+    },
     /// A finding, decision, approval or integrity row that doesn't match
     /// its latest seal in the chain (`seq`), or has none.
     Row {
@@ -251,7 +256,7 @@ impl Problem {
         match self {
             Problem::Chain(b) => Some(b.seq()),
             Problem::MissingBlob { seq, .. } | Problem::BlobMismatch { seq, .. } => Some(*seq),
-            Problem::BadCheckpoint { seq, .. } => Some(*seq),
+            Problem::BadCheckpoint { seq, .. } | Problem::BadDeletion { seq, .. } => Some(*seq),
             Problem::Truncated { records, .. } => Some(records + 1),
             Problem::NoPublicKey => None,
             Problem::Row { seq, .. } => *seq,
@@ -275,6 +280,9 @@ impl std::fmt::Display for Problem {
             }
             Problem::BadCheckpoint { seq, reason } => {
                 write!(f, "checkpoint at record {seq}: {reason}")
+            }
+            Problem::BadDeletion { seq, reason } => {
+                write!(f, "deletion record {seq}: {reason}")
             }
             Problem::Truncated {
                 checkpoint_seq,
@@ -316,6 +324,12 @@ pub struct VerifyReport {
     /// Of those, rows sealed by the one-time backfill: they existed before
     /// sealing, so they're covered from then on, not from when written.
     pub rows_backfilled: u64,
+    /// Signed deletion records (`helmlock forget`, local retention).
+    pub deletions: u64,
+    /// Sessions those records name.
+    pub sessions_forgotten: u64,
+    /// Sealed rows deleted with a forgotten session (pruned, not tampering).
+    pub rows_pruned: u64,
     pub problem: Option<Problem>,
 }
 
@@ -404,6 +418,29 @@ pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
         }
     }
 
+    // Deliberate deletions (local stores): session -> seq of its latest
+    // signed deletion record. Content of that session's earlier records is
+    // pruned, not missing. Read ahead of the walk, which still checks that
+    // every deletion record is part of the chain.
+    let forgotten = if conn.dialect() == crate::db::Dialect::Sqlite {
+        match deletions(conn, &mut report)? {
+            Ok(f) => f,
+            Err(p) => {
+                report.problem = Some(p);
+                return Ok(report);
+            }
+        }
+    } else {
+        Forgotten::new()
+    };
+    let pruned_by_forget = |record: &LedgerRecord| {
+        record
+            .session
+            .as_ref()
+            .and_then(|s| forgotten.get(s))
+            .is_some_and(|&at| at > record.seq)
+    };
+
     let mut verifier = ChainVerifier::default();
     let mut seals = crate::seal::Seals::default();
     let mut next_cp = checkpoints.iter().peekable();
@@ -448,7 +485,9 @@ pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
         for hash in std::iter::once(&record.raw).chain(record.blobs.iter()) {
             report.blobs_checked += 1;
             match check_blob(conn, record.seq, hash)? {
-                Some(Problem::MissingBlob { .. }) if is_pruned(conn, hash)? => {
+                Some(Problem::MissingBlob { .. })
+                    if pruned_by_forget(&record) || is_pruned(conn, hash)? =>
+                {
                     report.blobs_pruned += 1;
                 }
                 Some(p) => {
@@ -486,15 +525,67 @@ pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
     // their latest seal in the chain. Local stores only: the team server
     // keeps synced rows in other tables.
     if conn.dialect() == crate::db::Dialect::Sqlite {
-        let checked = crate::seal::check(conn, &seals)?;
+        let checked = crate::seal::check(conn, &seals, &forgotten)?;
         report.rows_sealed = checked.rows;
         report.rows_backfilled = checked.backfilled;
+        report.rows_pruned = checked.pruned;
         if let Some(p) = checked.problem {
             report.problem = Some(p);
             return Ok(report);
         }
     }
     Ok(report)
+}
+
+/// Session id -> seq of its latest signed deletion record.
+pub(crate) type Forgotten = std::collections::BTreeMap<String, u64>;
+
+/// Read and check every deletion record: its content must be present,
+/// hash to the record's `raw`, and carry a valid signature for this chain.
+fn deletions(
+    conn: &dyn crate::db::Db,
+    report: &mut VerifyReport,
+) -> Result<Result<Forgotten, Problem>, Error> {
+    let mut out = Forgotten::new();
+    let rows = conn.query(
+        "SELECT seq, record FROM ledger WHERE source = ?1 ORDER BY seq",
+        &[ledger::FORGET_SOURCE.into()],
+    )?;
+    if rows.is_empty() {
+        return Ok(Ok(out));
+    }
+    let public = meta_db(conn, META_PUBLIC_KEY)?.and_then(|k| ledger::verifying_key_from_hex(&k));
+    let chain_id = meta_db(conn, META_CHAIN_ID)?;
+    for r in rows {
+        let seq = u64::try_from(r.int(0)?).unwrap_or(0);
+        let bad = |reason| Ok(Err(Problem::BadDeletion { seq, reason }));
+        let Ok(record) = serde_json::from_str::<LedgerRecord>(&r.text(1)?) else {
+            return bad("unreadable record");
+        };
+        let bytes = match crate::ingest::read_blob(conn, &record.raw) {
+            Ok(Some(b)) => b,
+            Ok(None) | Err(Error::Io(_)) => return bad("its signed statement is missing"),
+            Err(e) => return Err(e),
+        };
+        if sha256_hex(&bytes) != record.raw {
+            return bad("its signed statement was altered");
+        }
+        let Ok(statement) = serde_json::from_slice::<ledger::Forgetting>(&bytes) else {
+            return bad("unreadable signed statement");
+        };
+        if !public.is_some_and(|k| statement.verify_signature(&k)) {
+            return bad("invalid signature");
+        }
+        if chain_id.as_deref() != Some(statement.chain_id.as_str()) {
+            return bad("belongs to a different chain");
+        }
+        report.deletions += 1;
+        for s in statement.sessions {
+            out.insert(s, seq);
+        }
+    }
+    report.sessions_forgotten = out.len() as u64;
+    Ok(Ok(out))
 }
 
 fn meta_db(db: &dyn crate::db::Db, key: &str) -> Result<Option<String>, Error> {
