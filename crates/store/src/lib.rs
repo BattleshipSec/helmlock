@@ -24,6 +24,7 @@ pub mod paths;
 pub mod pg;
 pub mod read;
 pub mod risk;
+pub mod seal;
 pub mod search;
 mod secrets;
 pub mod siem;
@@ -166,6 +167,7 @@ impl Store {
         enrich::backfill(&conn)?;
         classify::backfill(&conn)?;
         let secret_key = secrets::load_or_create_key(&conn, true)?;
+        seal::backfill(&conn)?;
         risk::refresh(&conn, &rules)?;
         Ok(Self {
             conn,

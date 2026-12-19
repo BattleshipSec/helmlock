@@ -74,6 +74,7 @@ fn tag(
     .execute(params![event_id, rule, severity.rank(), title, explanation])?;
     conn.prepare_cached("UPDATE events SET risk_max = max(risk_max, ?2) WHERE id = ?1")?
         .execute(params![event_id, severity.rank()])?;
+    crate::seal::seal(conn, crate::seal::Kind::Findings, event_id, false)?;
     Ok(())
 }
 

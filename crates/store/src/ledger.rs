@@ -227,6 +227,14 @@ pub enum Problem {
         records: u64,
     },
     NoPublicKey,
+    /// A finding, decision, approval or integrity row that doesn't match
+    /// its latest seal in the chain (`seq`), or has none.
+    Row {
+        table: String,
+        key: String,
+        seq: Option<u64>,
+        detail: &'static str,
+    },
     /// A synced device's chain (team server): a gap, a break, a rewrite
     /// or a record that doesn't match its hash.
     Device {
@@ -246,6 +254,7 @@ impl Problem {
             Problem::BadCheckpoint { seq, .. } => Some(*seq),
             Problem::Truncated { records, .. } => Some(records + 1),
             Problem::NoPublicKey => None,
+            Problem::Row { seq, .. } => *seq,
             Problem::Device { seq, .. } => Some(*seq),
         }
     }
@@ -274,6 +283,9 @@ impl std::fmt::Display for Problem {
                 f,
                 "a signed checkpoint covers {checkpoint_seq} records but only {records} remain (records deleted)"
             ),
+            Problem::Row {
+                table, key, detail, ..
+            } => write!(f, "{table} row {key} {detail}"),
             Problem::NoPublicKey => {
                 write!(f, "the checkpoint public key is missing from the database")
             }
@@ -298,6 +310,12 @@ pub struct VerifyReport {
     pub last_checkpoint: Option<Checkpoint>,
     /// Records after the last checkpoint (not yet covered by a signature).
     pub uncovered: u64,
+    /// Findings (per event), decisions, approvals and integrity events
+    /// that match their seal in the chain (`crate::seal`).
+    pub rows_sealed: u64,
+    /// Of those, rows sealed by the one-time backfill: they existed before
+    /// sealing, so they're covered from then on, not from when written.
+    pub rows_backfilled: u64,
     pub problem: Option<Problem>,
 }
 
@@ -376,6 +394,7 @@ pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
     }
 
     let mut verifier = ChainVerifier::default();
+    let mut seals = crate::seal::Seals::default();
     let mut next_cp = checkpoints.iter().peekable();
     // In pages, so a huge ledger never has to fit in memory.
     let mut after: i64 = i64::MIN;
@@ -414,6 +433,7 @@ pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
                 return Ok(report);
             }
         };
+        seals.note(&record);
         for hash in std::iter::once(&record.raw).chain(record.blobs.iter()) {
             report.blobs_checked += 1;
             match check_blob(conn, record.seq, hash)? {
@@ -451,6 +471,18 @@ pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
     }
     report.last_checkpoint = checkpoints.last().cloned();
     report.uncovered = report.records - report.last_checkpoint.as_ref().map_or(0, |c| c.seq);
+    // Derived rows (findings, decisions, approvals, integrity events) match
+    // their latest seal in the chain. Local stores only: the team server
+    // keeps synced rows in other tables.
+    if conn.dialect() == crate::db::Dialect::Sqlite {
+        let checked = crate::seal::check(conn, &seals)?;
+        report.rows_sealed = checked.rows;
+        report.rows_backfilled = checked.backfilled;
+        if let Some(p) = checked.problem {
+            report.problem = Some(p);
+            return Ok(report);
+        }
+    }
     Ok(report)
 }
 

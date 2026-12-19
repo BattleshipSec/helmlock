@@ -82,6 +82,9 @@ pub(crate) fn tag_event(
         conn.prepare_cached("UPDATE events SET risk_max = max(risk_max, ?2) WHERE id = ?1")?
             .execute(params![event_id, max.rank()])?;
     }
+    if !tags.is_empty() {
+        crate::seal::seal(conn, crate::seal::Kind::Findings, event_id, false)?;
+    }
     Ok(max)
 }
 
@@ -272,6 +275,8 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
     for s in sessions {
         conn.prepare_cached(SESSION_RISK_SQL)?.execute([s])?;
     }
+    // Events whose findings went away with the new rules.
+    crate::seal::reseal_findings(conn)?;
     Ok(tagged)
 }
 

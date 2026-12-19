@@ -42,8 +42,6 @@ pub struct IngestWriter<'a> {
     projects: std::collections::HashMap<String, Option<String>>,
     in_tx: bool,
     touched: BTreeSet<String>,
-    /// Ledger head within the open transaction (loaded on first append).
-    head: Option<(u64, String)>,
 }
 
 impl<'a> IngestWriter<'a> {
@@ -58,7 +56,6 @@ impl<'a> IngestWriter<'a> {
             projects: std::collections::HashMap::new(),
             in_tx: false,
             touched: BTreeSet::new(),
-            head: None,
         }
     }
 
@@ -72,7 +69,6 @@ impl<'a> IngestWriter<'a> {
         let wrote = ledger::maybe_checkpoint(self.conn, id, now_ms(), true)?;
         self.conn.execute_batch("COMMIT")?;
         self.in_tx = false;
-        self.head = None;
         Ok(wrote)
     }
 
@@ -124,10 +120,8 @@ impl<'a> IngestWriter<'a> {
         if ledger::is_chained(self.conn, raw_hash)? {
             return Ok(());
         }
-        let head = match self.head.take() {
-            Some(h) => h,
-            None => ledger::head(self.conn)?,
-        };
+        // Read every time: seals (crate::seal) append to the chain too.
+        let head = ledger::head(self.conn)?;
         let session = obs
             .session
             .as_ref()
@@ -149,7 +143,7 @@ impl<'a> IngestWriter<'a> {
                 .map(|e| e.id.as_str().to_owned())
                 .collect(),
         };
-        self.head = Some(ledger::append(self.conn, &head, record)?);
+        ledger::append(self.conn, &head, record)?;
         Ok(())
     }
 
@@ -157,7 +151,6 @@ impl<'a> IngestWriter<'a> {
         if !self.in_tx {
             self.conn.execute_batch("BEGIN IMMEDIATE")?;
             self.in_tx = true;
-            self.head = None;
         }
         Ok(())
     }
@@ -349,7 +342,6 @@ impl<'a> IngestWriter<'a> {
         }
         self.conn.execute_batch("COMMIT")?;
         self.in_tx = false;
-        self.head = None;
         Ok(())
     }
 }
@@ -403,7 +395,7 @@ pub(crate) fn get_cursor(conn: &Connection, path: &str) -> Result<Option<FileCur
 }
 
 /// Store `bytes` under `hash` (zstd unless that doesn't help). Idempotent.
-fn put_blob(conn: &Connection, hash: &str, bytes: &[u8]) -> Result<(), Error> {
+pub(crate) fn put_blob(conn: &Connection, hash: &str, bytes: &[u8]) -> Result<(), Error> {
     let exists = conn
         .prepare_cached("SELECT 1 FROM blobs WHERE hash = ?1")?
         .exists([hash])?;
@@ -816,6 +808,7 @@ fn record_receipt(
                 d.sig.is_some(),
                 receipt_hash,
             ])?;
+            crate::seal::seal(conn, crate::seal::Kind::Decisions, &d.id, false)?;
             Ok(d.enforced && d.decision == Decision::Block)
         }
         Receipt::Integrity(i) => {
@@ -832,6 +825,7 @@ fn record_receipt(
                 helmlock_core::redact::redact(&i.detail),
                 receipt_hash
             ])?;
+            crate::seal::seal(conn, crate::seal::Kind::Integrity, &i.id, false)?;
             Ok(false)
         }
         Receipt::Approval(a) => {
@@ -860,6 +854,7 @@ fn record_receipt(
                 a.sig.is_some(),
                 receipt_hash,
             ])?;
+            crate::seal::seal(conn, crate::seal::Kind::Approvals, &a.id, false)?;
             // Answers are what matter most: sign the head right after one.
             Ok(a.step == "answered")
         }
