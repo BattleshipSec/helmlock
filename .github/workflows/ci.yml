@@ -125,7 +125,10 @@ jobs:
         run: |
           cargo build -p helmlock --locked
           bash scripts/check-doc-commands.sh target/debug/helmlock
+      # A full release build on every OS: nightly only (the release workflow
+      # builds the shipped binaries on every tag).
       - name: Native install path (cargo install + run)
+        if: github.event_name == 'schedule'
         shell: bash
         run: |
           root="${RUNNER_TEMP}/helmlock-install"
