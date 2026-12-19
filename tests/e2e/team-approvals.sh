@@ -100,7 +100,8 @@ printf '%s\ny\n' "$code1" | setsid -f script -qec "env ${LAPTOP_ENV[*]@Q} '$HELM
 wait_for "grep -q 'COMMAND_EXIT_CODE' approve.log" 15 || fail "helmlock approve didn't finish"
 expect_not_contains "$(cat approve.log)" "Approved $id1"
 expect_contains "$(cat approve.log)" 'COMMAND_EXIT_CODE="1"'
-expect_contains "$(cat approve.log)" "your team answers this request on the team server"
+expect_contains "$(cat approve.log)" "Your team answers this request on the team server"
+expect_not_contains "$(cat approve.log)" "Code shown by"
 [[ ! -s hook.rc ]] || fail "a local answer released the hook: $(cat hook.out)"
 team_get boss /api/v1/team/approvals
 [[ "$(jq -r --arg id "$id1" '.approvals[] | select(.id == $id) | .status' <<<"$out")" == pending ]] ||
