@@ -3,36 +3,37 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design tokens: the helmlock "Violet night" palette (helmlock.dev; logo in
- * docs/assets/brand): violet #A78BFA, night #17142B, mist #EEEAFE. Violet is
- * the brand and the primary action color; text and surfaces are tinted
- * night. Risk colors (red, orange, amber, blue) are reserved for risk and
+ * Design tokens, matching helmlock.dev (public/assets/site.css on the site):
+ * near-black and white with a faint violet tint in surfaces and borders,
+ * solid black (light) or light (dark) primary buttons, 1px borders, small
+ * radii, no shadows. Violet (#7c5ce6 / #a78bfa) is the brand and appears in
+ * the logo. Risk colors (red, orange, amber, blue) are reserved for risk and
  * never used for actions or decoration.
  */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0.005 295);
-  --foreground: oklch(0.22 0.04 288);
-  --card: oklch(1 0 0);
+  --radius: 0.5rem;
+  --background: #fcfbff;
+  --foreground: #0a0a0a;
+  --card: #f5f2fe;
   --card-foreground: var(--foreground);
-  --popover: oklch(1 0 0);
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --muted: oklch(0.955 0.012 295);
-  --muted-foreground: oklch(0.48 0.03 290);
-  --border: oklch(0.915 0.014 295);
-  --input: oklch(0.88 0.018 295);
-  --ring: oklch(0.6 0.17 293);
-  --primary: oklch(0.5 0.2 293);
-  --primary-foreground: oklch(0.99 0.005 295);
-  --secondary: oklch(0.95 0.015 295);
+  --muted: #ebe6fc;
+  --muted-foreground: #6b6b73;
+  --border: #e7e2f6;
+  --input: #d2c9ee;
+  --ring: #0a0a0a;
+  --primary: #0a0a0a;
+  --primary-foreground: #ffffff;
+  --secondary: #ede8fd;
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.94 0.025 295);
+  --accent: #ede8fd;
   --accent-foreground: var(--foreground);
-  --brand: oklch(0.709 0.159 293.5);
-  --brand-ink: oklch(0.205 0.045 288);
-  --destructive: oklch(0.58 0.22 27);
-  --sidebar: oklch(0.97 0.01 295);
-  --sidebar-border: oklch(0.915 0.014 295);
+  --brand: #7c5ce6;
+  --brand-ink: #17142b;
+  --destructive: #b91c1c;
+  --sidebar: #f5f2fe;
+  --sidebar-border: #e7e2f6;
 
   --risk-critical: oklch(0.6 0.24 22);
   --risk-high: oklch(0.66 0.2 40);
@@ -50,28 +51,28 @@
 }
 
 .dark {
-  --background: oklch(0.205 0.045 288);
-  --foreground: oklch(0.945 0.03 296);
-  --card: oklch(0.24 0.05 288);
+  --background: #0b0a10;
+  --foreground: #ededed;
+  --card: #14121c;
   --card-foreground: var(--foreground);
-  --popover: oklch(0.255 0.05 288);
+  --popover: #14121c;
   --popover-foreground: var(--foreground);
-  --muted: oklch(0.275 0.05 288);
-  --muted-foreground: oklch(0.75 0.04 292);
-  --border: oklch(0.32 0.05 288);
-  --input: oklch(0.35 0.05 288);
-  --ring: oklch(0.709 0.159 293.5);
-  --primary: oklch(0.709 0.159 293.5);
-  --primary-foreground: oklch(0.205 0.045 288);
-  --secondary: oklch(0.28 0.05 288);
+  --muted: #1d1a28;
+  --muted-foreground: #8f8f8f;
+  --border: #26222f;
+  --input: #363042;
+  --ring: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1d1a28;
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.3 0.06 290);
+  --accent: #1d1a28;
   --accent-foreground: var(--foreground);
-  --brand: oklch(0.709 0.159 293.5);
-  --brand-ink: oklch(0.205 0.045 288);
-  --destructive: oklch(0.65 0.22 25);
-  --sidebar: oklch(0.18 0.04 288);
-  --sidebar-border: oklch(0.285 0.05 288);
+  --brand: #a78bfa;
+  --brand-ink: #0b0a10;
+  --destructive: #f87171;
+  --sidebar: #14121c;
+  --sidebar-border: #26222f;
 
   --risk-critical: oklch(0.68 0.23 22);
   --risk-high: oklch(0.73 0.18 42);
@@ -83,8 +84,14 @@
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* Flat, like the site: no shadows. */
+  --shadow-2xs: none;
+  --shadow-xs: none;
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-md: none;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
