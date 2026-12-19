@@ -230,6 +230,7 @@ PY
 #   {"sync_pass": N}    forward N more POST /api/v1/sync, then answer 503
 #   {"sync_drop": N}    forward N more, but answer the laptop 502 (lost reply)
 #   {"policy": "FILE"}  answer GET /api/v1/policy with FILE's bytes
+#   {"paths": {"/api/…": "FILE"}}  answer GETs of those paths with FILE's bytes
 # Absent keys forward everything. $E2E_TMP/proxy.log lists each sync
 # request as "<forwarded|refused|dropped> <bytes>".
 team_proxy_start() {
@@ -285,6 +286,9 @@ class H(http.server.BaseHTTPRequestHandler):
             c = conf()
             if self.command == "GET" and self.path == "/api/v1/policy" and c.get("policy"):
                 with open(c["policy"], "rb") as f:
+                    return self.reply(200, f.read())
+            if self.command == "GET" and self.path in c.get("paths", {}):
+                with open(c["paths"][self.path], "rb") as f:
                     return self.reply(200, f.read())
             action = "forwarded"
             if self.command == "POST" and self.path == "/api/v1/sync":
