@@ -40,9 +40,16 @@ fn write_rules(dir: &DataDir, src: &str) -> anyhow::Result<()> {
     let path = rules_path(dir);
     if path.exists() {
         let stamp = helmlock_core::time::format_rfc3339_utc(now_ms()).replace(['-', ':'], "");
-        let backup = dir
-            .root()
-            .join(format!("rules.toml.helmlock-backup-{stamp}"));
+        // Never overwrite an earlier backup (two changes in one second).
+        let backup = (0u32..)
+            .map(|n| {
+                dir.root().join(match n {
+                    0 => format!("rules.toml.helmlock-backup-{stamp}"),
+                    n => format!("rules.toml.helmlock-backup-{stamp}-{n}"),
+                })
+            })
+            .find(|b| !b.exists())
+            .ok_or_else(|| anyhow::anyhow!("no free backup name"))?;
         std::fs::copy(&path, &backup).with_context(|| format!("backing up {}", path.display()))?;
     }
     let tmp = dir.root().join("rules.toml.tmp");
