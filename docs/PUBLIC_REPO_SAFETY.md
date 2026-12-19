@@ -25,10 +25,10 @@ Nothing committed may contain:
      - identity is **not** a finding: a real email or a local timezone on a commit is normal on GitHub, and other people's commits are their business. Only commits made in this clone get the warning above.
 2. **Personal identifiers stay local.** **Each maintainer** lists their own names, emails, usernames and private project names in `.git/info/safety-patterns` in their own clone, one regex per line. That file lives inside `.git`, so it is never committed or pushed, and this file never needs to name them. Create it on every clone.
 3. **CI:** the `public-safety` job runs `scripts/check-public-safety.sh --range` on every push and pull request. It checks what was added (content, new file names, commit messages) against the public patterns, for everyone. Identity rules aren't checked there: they're for maintainers, and the hooks enforce them.
-4. **Hooks:** a local `pre-commit` runs the staged check and `pre-push` runs `--history`. Hooks aren't versioned, so install them on each clone:
+4. **Hooks:** a local `pre-commit` runs the staged check, and `pre-push` runs `--pre-push`, which checks only the commits (and tag messages) the push adds. What's already on the remote was checked when it was pushed. That takes seconds, where a full-history scan takes minutes as the repo grows. Hooks aren't versioned, so install them on each clone:
    ```bash
    printf '#!/usr/bin/env bash\nexec bash "$(git rev-parse --show-toplevel)/scripts/check-public-safety.sh"\n' > .git/hooks/pre-commit
-   printf '#!/usr/bin/env bash\nexec bash "$(git rev-parse --show-toplevel)/scripts/check-public-safety.sh" --history\n' > .git/hooks/pre-push
+   printf '#!/usr/bin/env bash\nexec bash "$(git rev-parse --show-toplevel)/scripts/check-public-safety.sh" --pre-push\n' > .git/hooks/pre-push
    chmod +x .git/hooks/pre-commit .git/hooks/pre-push
    ```
    Never bypass them (`--no-verify`, `core.hooksPath`). If the check is wrong, fix the check in its own reviewed commit.
@@ -46,7 +46,8 @@ Nothing committed may contain:
 ## Checklist for every push
 
 - [ ] Everything in the commit checklist, for **every** commit being pushed (history, not just the tip).
-- [ ] `scripts/check-public-safety.sh --history` reports `clean`. The hook runs it.
+- [ ] The pre-push hook (`--pre-push`) reports `clean` for the commits being pushed.
+- [ ] **Before a release tag**, and after changing the patterns in `.git/info/safety-patterns`: `scripts/check-public-safety.sh --history` reports `clean` for the whole history.
 - [ ] The user explicitly asked for this push (`CLAUDE.md` rule 4).
 - [ ] If something slipped into an **unpushed** commit, rewrite history before pushing. If it was **already pushed**, treat it as published: rotate any secret, tell the maintainer, and rewrite and force-push only with their approval. Rewriting doesn't un-publish content that has already been fetched or cached.
 

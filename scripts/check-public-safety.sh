@@ -4,6 +4,12 @@
 #   scripts/check-public-safety.sh            check what is staged for commit
 #   scripts/check-public-safety.sh --history  check every commit, message and
 #                                             blob reachable from any ref (before a push)
+#   scripts/check-public-safety.sh --pre-push
+#                                             the pre-push hook: reads git's list of
+#                                             refs being pushed on stdin and checks
+#                                             only the commits not yet on the remote
+#                                             (and tag messages); what is already
+#                                             there was checked when it was pushed
 #   scripts/check-public-safety.sh --range BASE..HEAD
 #                                             check what a push or pull request adds:
 #                                             added lines, new file names and commit
@@ -25,6 +31,7 @@ mode="staged"
 range=""
 case "${1:-}" in
     --history) mode="history" ;;
+    --pre-push) mode="pre-push" ;;
     --range)
         mode="range"
         range="${2:-}"
@@ -160,6 +167,38 @@ if [ "$mode" = "staged" ]; then
         printf '%s' "$path" | grep -qE "$skip_content" && continue
         scan_text "$path" < <(git diff --cached --no-color -U0 -- "$path" | grep '^+' | grep -v '^+++' | sed 's/^+//')
     done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+elif [ "$mode" = "pre-push" ]; then
+    # git gives one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
+    zero=0000000000000000000000000000000000000000
+    checked=0
+    while read -r _lref lsha _rref rsha; do
+        [ -n "${lsha:-}" ] || continue
+        case "$lsha" in *[!0]*) ;; *) continue ;; esac # a deletion
+        # Annotated tags: their message is published too.
+        if [ "$(git cat-file -t "$lsha")" = "tag" ]; then
+            scan_text "tag $lsha message" < <(git cat-file -p "$lsha" | sed '1,/^$/d')
+        fi
+        # The commits this push adds: everything reachable from the pushed
+        # object that isn't on the remote already.
+        if [ -n "${rsha:-}" ] && case "$rsha" in *[!0]*) true ;; *) false ;; esac \
+            && git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+            commits=$(git rev-list "$lsha" --not "$rsha" --remotes)
+        else
+            commits=$(git rev-list "$lsha" --not --remotes)
+        fi
+        for c in $commits; do
+            checked=$((checked + 1))
+            check_ident "commit $c author" "$(git log -1 --format='%an <%ae> %ad' --date=raw "$c")"
+            scan_text "commit $c message" < <(git log -1 --format='%B' "$c")
+            parent=$(git rev-parse -q --verify "$c^" 2>/dev/null || git hash-object -t tree /dev/null)
+            while IFS= read -r -d '' path; do
+                check_path "$path"
+                printf '%s' "$path" | grep -qE "$skip_content" && continue
+                scan_text "$path ($c)" < <(git diff --no-color -U0 "$parent" "$c" -- "$path" | grep '^+' | grep -v '^+++' | sed 's/^+//')
+            done < <(git diff --name-only -z --diff-filter=ACMR "$parent" "$c")
+        done
+    done
+    echo "public-safety: checked $checked new commit(s) in this push" >&2
 elif [ "$mode" = "range" ]; then
     echo "public-safety: checking what $range adds" >&2
     # Contributors' own git identities are their business; the noreply and
