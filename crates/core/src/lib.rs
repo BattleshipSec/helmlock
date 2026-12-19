@@ -12,6 +12,7 @@ pub mod context;
 pub mod controls;
 pub mod detectors;
 pub mod follow;
+pub mod git;
 pub mod guard;
 pub mod ids;
 pub mod injection;

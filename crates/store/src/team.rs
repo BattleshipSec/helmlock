@@ -552,16 +552,31 @@ impl Control {
         name: &str,
         git_repo: &str,
     ) -> Result<(), Error> {
-        self.with(|c| {
+        let inserted = self.with(|c| {
             c.execute(
-                "INSERT INTO projects (org_id, id, name, git_repo) VALUES ($1, $2, $3, $4)",
+                "INSERT INTO projects (org_id, id, name, git_repo) VALUES ($1, $2, $3, $4)
+                 ON CONFLICT DO NOTHING",
                 &[&org, &id, &name, &git_repo],
             )
         })?;
+        if inserted == 0 {
+            return Err(Error::Db(format!(
+                "a project {id:?} or one for {git_repo:?} already exists in {org}"
+            )));
+        }
         Ok(())
     }
 
     pub fn add_project_member(&self, org: &str, project: &str, user_id: &str) -> Result<(), Error> {
+        let exists = self.with(|c| {
+            c.query_opt(
+                "SELECT 1 FROM projects WHERE org_id = $1 AND id = $2",
+                &[&org, &project],
+            )
+        })?;
+        if exists.is_none() {
+            return Err(Error::Db(format!("no project {project} in {org}")));
+        }
         self.with(|c| {
             c.execute(
                 "INSERT INTO project_members (org_id, project_id, user_id) VALUES ($1, $2, $3)

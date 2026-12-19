@@ -222,6 +222,13 @@ jobs:
         run: cargo test -p helmlock --locked --test login -- --test-threads=1
       - name: Alerts and exports from a team server
         run: cargo test -p helmlock-server --locked --test alerts -- --test-threads=1
+      # tests/e2e/team-*.sh skip without Postgres, so the e2e step in the
+      # test job skips them; they run here against this job's service.
+      - name: Team end-to-end tests (tests/e2e/team-*.sh)
+        shell: bash
+        run: |
+          cargo build -p helmlock --locked
+          HELMLOCK_BIN=target/debug/helmlock bash tests/e2e/run-all.sh team-
 
   docker:
     name: Docker image (build, compose end to end, scan)

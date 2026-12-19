@@ -14,7 +14,7 @@ without claiming conformance.
 | `id` | string | Agent's session id (Claude Code `sessionId`). |
 | `agent` | `claude-code` \| `codex` \| `cursor` \| `gemini-cli` \| `otel-sdk` | `otel-sdk`: an SDK-based agent recorded through OpenTelemetry. |
 | `project_path` | string? | From the records' `cwd`. Never decoded from the encoded directory name. |
-| `git_repo`, `git_branch` | string? | Branch from `gitBranch`. |
+| `git_repo`, `git_branch` | string? | Branch from `gitBranch`. Repository from the `origin` remote of the git checkout containing the project directory, as `host/path` (e.g. `github.com/acme/web`; no scheme, credentials, port or `.git`), read when the session is first imported. Team projects match on it. |
 | `title` | string? | Claude Code `ai-title` record. |
 | `started_at`, `ended_at` | ms since epoch | First and last record timestamps. |
 | `models` | string[] | Distinct `message.model` values. |
