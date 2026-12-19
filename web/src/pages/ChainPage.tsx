@@ -52,7 +52,7 @@ export function ChainPage({ id }: { id: string }) {
             <ArrowLeft className="size-4" />
           </Link>
           <div>
-            <h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <h1 className="flex items-center gap-2 font-display text-lg font-semibold tracking-[-0.02em]">
               <Route className="size-5 text-muted-foreground" /> How this happened
             </h1>
             <p className="text-sm text-muted-foreground">{c.note}</p>

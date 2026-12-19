@@ -101,7 +101,7 @@ export function AppSidebar({
         className="flex h-16 items-center gap-2.5 px-5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:justify-center max-lg:px-0"
       >
         <Logo className="size-7 shrink-0" />
-        <span className="font-semibold tracking-tight max-lg:sr-only">helmlock</span>
+        <span className="font-display text-[19px] font-semibold tracking-[-0.035em] max-lg:sr-only">helmlock</span>
       </Link>
       <nav aria-label="Main" className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-2">
         {navGroups(team).map((g, i) => (

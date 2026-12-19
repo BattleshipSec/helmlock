@@ -1440,3 +1440,10 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **Summary:** "N flagged, M low", and a hint to use `--all` when low findings are hidden.
      - **Uploads:** `curl -d/--data/--data-binary/--data-ascii/--json @f`, `--data-urlencode n@f`, `-F n=@f` or `n=<f`, `-T f`, and `wget --post-file/--body-file f` add `f` to the command's paths, so the secret-file rules see it. `@-` (stdin) isn't a file.
      - **No new dependencies.**
+
+## The app's look follows helmlock.dev (2026-12-19)
+
+206. **The web UI uses the site's display face and its surface style, not only its colors.**
+     - **Why:** with the colors alone, the app still read as a different product than the site: system-font titles, soft filled cards, pill badges, a tinted sidebar.
+     - **What:** Space Grotesk 600 (the site's file, 13 KB woff2, SIL Open Font License 1.1, licence shipped next to it in `web/public/fonts/`) for page titles, section titles, the wordmark and the overview's numbers; body text stays on the system stack. Cards, tables and lists use the site's stronger line (`--input`, the site's `--line-2`) and 8px corners; severity and status chips are monospace with 5px corners, like the site's decision badges; the sidebar sits on the page background with its hairline border, like the site's nav.
+     - **Not changed:** colors (already the site's tokens), risk colors, layout. Served from the app itself, so the CSP is unchanged; no new package dependency.

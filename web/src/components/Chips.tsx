@@ -21,7 +21,7 @@ export function Chip({
     <span
       title={title}
       className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] leading-none font-medium whitespace-nowrap",
+        "inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] border px-1.5 font-mono text-[10.5px] leading-none font-medium whitespace-nowrap",
         tone === "muted" && "border-border bg-muted text-muted-foreground",
         tone === "ok" && "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "error" && "border-destructive/30 bg-destructive/10 text-destructive",
@@ -48,7 +48,7 @@ export function RiskBadge({ severity, count }: { severity: Severity; count?: num
   return (
     <span
       className={cn(
-        "inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold uppercase tracking-wide",
+        "inline-flex h-5 items-center gap-1 rounded-[5px] border px-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.05em]",
         RISK_CLASS[severity],
       )}
     >

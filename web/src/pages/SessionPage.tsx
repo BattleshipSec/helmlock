@@ -55,7 +55,7 @@ function SessionHeader({ s }: { s: Session }) {
         >
           <ArrowLeft className="size-4" />
         </Link>
-        <h1 className="min-w-32 flex-1 truncate text-base font-semibold tracking-tight sm:flex-initial">{s.title ?? "Untitled session"}</h1>
+        <h1 className="min-w-32 flex-1 truncate font-display text-lg font-semibold tracking-[-0.02em] sm:flex-initial">{s.title ?? "Untitled session"}</h1>
         <RiskBadge severity={s.risk_max} />
         <ExportLinks id={s.id} />
       </div>

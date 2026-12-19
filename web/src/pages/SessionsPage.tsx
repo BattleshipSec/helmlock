@@ -290,7 +290,7 @@ export function SessionsPage() {
             open, <kbd className="font-sans">/</kbd> to filter
           </span>
         </p>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-border">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-input">
           <div className={cn(GRID, "border-b bg-muted/40 px-4 py-2.5 text-meta font-medium text-muted-foreground")}>
             <div>Session</div>
             <div className={SM}>Started</div>

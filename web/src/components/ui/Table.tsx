@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 /** A plain, accessible data table inside a card surface. */
 export function Table({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("overflow-x-auto rounded-xl bg-card shadow-xs ring-1 ring-border", className)}>
+    <div className={cn("overflow-x-auto rounded-lg bg-card ring-1 ring-input", className)}>
       <table aria-label={label} className="w-full border-collapse text-sm">
         {children}
       </table>

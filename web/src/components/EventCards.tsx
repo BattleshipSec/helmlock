@@ -429,7 +429,7 @@ export function TimelineItemView({ item, active = false }: { item: Item; active?
     <div
       data-severity={severity}
       className={cn(
-        "rounded-xl px-3 py-2.5 transition-colors",
+        "rounded-lg px-3 py-2.5 transition-colors",
         riskRing(severity),
         active && "bg-accent/60 ring-1 ring-primary/40",
       )}

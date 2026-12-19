@@ -32,7 +32,7 @@
   --brand: #7c5ce6;
   --brand-ink: #17142b;
   --destructive: #b91c1c;
-  --sidebar: #f5f2fe;
+  --sidebar: #fcfbff;
   --sidebar-border: #e7e2f6;
 
   --risk-critical: oklch(0.6 0.24 22);
@@ -71,7 +71,7 @@
   --brand: #a78bfa;
   --brand-ink: #0b0a10;
   --destructive: #f87171;
-  --sidebar: #14121c;
+  --sidebar: #0b0a10;
   --sidebar-border: #26222f;
 
   --risk-critical: oklch(0.68 0.23 22);
@@ -83,7 +83,17 @@
   --risk-ink-keep: 70%;
 }
 
+/* The site's display face, for titles, the wordmark and big numbers (SIL OFL 1.1; licence in public/fonts). */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/space-grotesk-latin-600-normal.woff2) format("woff2");
+}
+
 @theme inline {
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   /* Flat, like the site: no shadows. */
@@ -98,8 +108,8 @@
   --radius-xl: calc(var(--radius) + 4px);
 
   /* Type scale: page title, section title, body (Tailwind's text-sm), meta. */
-  --text-page: 1.5rem;
-  --text-page--line-height: 2rem;
+  --text-page: 1.75rem;
+  --text-page--line-height: 2.125rem;
   --text-section: 0.9375rem;
   --text-section--line-height: 1.375rem;
   --text-meta: 0.75rem;

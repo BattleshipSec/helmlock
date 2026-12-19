@@ -115,7 +115,7 @@ export function FindingsPage({ simulate = true }: { simulate?: boolean } = {}) {
         ) : null}
         {/* The policy simulator (C6): what this rule would have done if it decided. */}
         {filters.rule && simulate ? (
-          <div className="overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-border">
+          <div className="overflow-hidden rounded-lg bg-card ring-1 ring-input">
             <WhatIf key={filters.rule} rule={filters.rule} />
           </div>
         ) : null}

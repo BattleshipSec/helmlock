@@ -4,6 +4,9 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+- The app looks like helmlock.dev: Space Grotesk for page titles, the wordmark and the overview's numbers; crisp 1px borders and smaller corners on cards, tables and lists; monospace severity badges; the sidebar on the page background.
+
 ## [0.3.0] - 2026-12-19
 
 ### Upgrade notes

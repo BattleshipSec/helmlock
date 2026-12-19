@@ -179,7 +179,7 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
             <Link
               key={sev}
               to={findingsHref({ severity: sev, days: window })}
-              className="group rounded-xl bg-card px-4 py-3 shadow-xs ring-1 ring-border outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="group rounded-lg bg-card px-4 py-3 ring-1 ring-input outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               <span className="flex items-center gap-2 text-meta font-medium text-muted-foreground capitalize">
                 <span className={cn("size-2 rounded-full", DOT[sev])} aria-hidden />
@@ -191,7 +191,7 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
                   <span className="text-[0px] leading-none">:</span>
                 </span>
               </span>
-              <span className={cn("mt-1 block text-2xl font-semibold tabular-nums", n === 0 && "text-muted-foreground/60")}>
+              <span className={cn("mt-1 block font-display text-3xl font-semibold tabular-nums tracking-[-0.02em]", n === 0 && "text-muted-foreground/60")}>
                 {n}
               </span>
             </Link>
