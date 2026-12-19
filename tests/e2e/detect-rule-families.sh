@@ -122,10 +122,15 @@ detect_same bigsql
 detect_expect inject injection.instructions-in-output high
 detect_same inject
 unset DETECT_NO_DECISION
+# First-seen rules flag at import; the hook's first-contact decision is
+# network.first-contact (DECISIONS #190), checked here too.
+DETECT_NO_DECISION=" network.new-domain supply-chain.new-mcp-server "
 detect_expect newdomain network.new-domain
 detect_same newdomain
 detect_expect newmcp supply-chain.new-mcp-server
 detect_same newmcp
+unset DETECT_NO_DECISION
+_detect_has "$(detect_decided newdomain)" network.first-contact || fail "newdomain: hook didn't decide network.first-contact"
 
 # A blocked action gets a Claude Code deny with the rule's message.
 detect_replies ssh | grep -q '"permissionDecision\\":\\"deny' || fail "ssh: hook didn't deny: $(detect_replies ssh)"
