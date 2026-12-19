@@ -672,6 +672,7 @@ fn import_all(
     others: &mut agents::OtherAgents,
 ) -> anyhow::Result<PollStats> {
     let quarantined_before = store.quarantine_count()?;
+    let events_before = store.event_count()?;
     let started = Instant::now();
     let files = adapter.transcript_files();
     let tty = std::io::stderr().is_terminal();
@@ -697,14 +698,18 @@ fn import_all(
     if tty && !files.is_empty() {
         eprintln!();
     }
+    // New events are those the store didn't have: an update that merges
+    // into an existing event (a hook call later seen in the transcript, a
+    // rewritten Gemini message) isn't new.
+    let events_total = store.event_count()?;
     println!(
         "Imported {} new events from {} records in {} files ({:.1}s). {} sessions, {} events in total.",
-        stats.events_emitted,
+        (events_total - events_before).max(0),
         stats.records_read,
         stats.files_scanned,
         started.elapsed().as_secs_f64(),
         store.session_count()?,
-        store.event_count()?,
+        events_total,
     );
     if stats.malformed + stats.unknown + stats.files_failed > 0 {
         println!(
