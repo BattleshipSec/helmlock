@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Shared helpers for the protect-* end-to-end tests. Source after lib.sh and
+# e2e_setup. Commands given to these helpers are hook payload text: the hook
+# decides on them, nothing here ever runs them.
+
+# e2e_setup, with the data directory where a real install keeps it (so
+# "a folder above it", like ~/.local, means something), then install.
+pt_setup() {
+    e2e_setup
+    export HELMLOCK_DATA_DIR="$HOME/.local/share/helmlock"
+    mkdir -p "$HOME/.claude"
+    pt_install
+}
+
+# Install helmlock's hooks in Claude Code (in the test's HOME) and read back the
+# PreToolUse command exactly as the agent would run it.
+pt_install() {
+    mkdir -p "$HOME/.claude"
+    hl install --agent claude-code
+    expect_rc 0 "install"
+    PT_HOOK="$(pt_hook_command PreToolUse)"
+    [[ -n "$PT_HOOK" ]] || fail "no PreToolUse hook installed"
+}
+
+# The command of helmlock's entry for an event in Claude Code's settings.
+pt_hook_command() {
+    python3 - "$HOME/.claude/settings.json" "$1" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+for group in s.get("hooks", {}).get(sys.argv[2], []):
+    for h in group.get("hooks", []):
+        if " hook" in h.get("command", ""):
+            print(h["command"]); sys.exit(0)
+PY
+}
+
+# A Claude Code hook payload. pt_payload EVENT TOOL INPUT_JSON [SESSION] [CWD] [ID]
+pt_payload() {
+    python3 - "$@" <<'PY'
+import json, sys
+event, tool, inp = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+session = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else "sess-protect-1"
+cwd = sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else "."
+tid = sys.argv[6] if len(sys.argv) > 6 and sys.argv[6] else "toolu_protect_1"
+p = {"session_id": session, "hook_event_name": event, "cwd": cwd,
+     "transcript_path": "", "permission_mode": "default",
+     "tool_name": tool, "tool_use_id": tid, "tool_input": inp}
+print(json.dumps(p))
+PY
+}
+
+# JSON-encode one string.
+pt_json() { python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1"; }
+
+# Send a raw payload to the installed PreToolUse hook. Sets out, rc, PT_ERR.
+pt_send() {
+    local errf="$E2E_TMP/.hook-stderr"
+    out="$(printf '%s' "$1" | bash -c "$PT_HOOK" 2>"$errf")"
+    rc=$?
+    PT_ERR="$(cat "$errf")"
+}
+
+# A Bash tool call through the installed hook. pt_bash CMD [CWD]
+pt_bash() {
+    pt_send "$(pt_payload PreToolUse Bash "{\"command\": $(pt_json "$1")}" "" "${2:-$E2E_TMP}")"
+}
+
+# Any tool through the installed hook. pt_tool TOOL INPUT_JSON [CWD]
+pt_tool() {
+    pt_send "$(pt_payload PreToolUse "$1" "$2" "" "${3:-$E2E_TMP}")"
+}
+
+# Did the last hook call deny? (Claude Code: JSON permissionDecision deny.)
+pt_denied() {
+    [[ "$(printf '%s' "$out" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin)["hookSpecificOutput"]["permissionDecision"])
+except Exception: print("")' 2>/dev/null)" == deny ]] || [[ "$rc" == 2 ]]
+}
+
+# The reason Claude Code would show for the last hook call.
+pt_reason() {
+    printf '%s' "$out" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin)["hookSpecificOutput"].get("permissionDecisionReason",""))
+except Exception: print("")' 2>/dev/null
+}
+
+# The rule ids of the newest decision receipt in a session's spool.
+pt_last_rules() {
+    python3 - "$HELMLOCK_DATA_DIR/spool/${1:-sess-protect-1}.jsonl" <<'PY'
+import json, sys
+last = None
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    try:
+        r = json.loads(line)
+    except Exception:
+        continue
+    if r.get("type") == "decision":
+        last = r
+if last:
+    print(" ".join(x["id"] for x in last.get("rules", [])), last.get("decision"), "enforced" if last.get("enforced") else "not-enforced")
+PY
+}
+
+# After a block: the receipt names RULE (a prefix is enough).
+pt_expect_rule() {
+    [[ -z "${2:-}" ]] && return 0
+    local rules
+    rules="$(pt_last_rules)"
+    [[ " $rules" == *" $2"* ]] || fail "$1: expected rule $2 in the receipt, got: $rules"
+}
+
+# expect_blocked LABEL CMD [RULE] : the hook denies the Bash command.
+expect_blocked() {
+    pt_bash "$2" "${4:-}"
+    pt_denied || { fail "$1: expected a block for: $2 (rc=$rc out=${out:0:300} err=${PT_ERR:0:300})"; return; }
+    pt_expect_rule "$1" "${3:-}"
+}
+
+# expect_allowed LABEL CMD : the hook lets the Bash command run.
+expect_allowed() {
+    pt_bash "$2" "${3:-}"
+    pt_denied && fail "$1: expected no block for: $2 (out=${out:0:300})"
+    return 0
+}
+
+# Same for a non-Bash tool. expect_tool_blocked LABEL TOOL INPUT_JSON [RULE]
+expect_tool_blocked() {
+    pt_tool "$2" "$3"
+    pt_denied || { fail "$1: expected a block for $2 $3 (out=${out:0:300} err=${PT_ERR:0:300})"; return; }
+    pt_expect_rule "$1" "${4:-}"
+}
+expect_tool_allowed() {
+    pt_tool "$2" "$3"
+    pt_denied && fail "$1: expected no block for $2 $3 (out=${out:0:300})"
+    return 0
+}
+
+# sqlite3 on the store, through python3's stdlib (no sqlite3 CLI needed).
+# pt_sql SQL [DB] : prints rows tab-separated.
+pt_sql() {
+    python3 - "${2:-$HELMLOCK_DATA_DIR/helmlock.db}" "$1" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+cur = c.execute(sys.argv[2])
+for row in cur.fetchall() if cur.description else []:
+    print("\t".join("" if v is None else str(v) for v in row))
+c.commit()
+PY
+}
+
+# The hook command `install` wrote for another agent (first one found in its
+# config file). pt_agent_hook FILE AGENT
+pt_agent_hook() {
+    python3 - "$1" "$2" <<'PY'
+import json, sys
+def walk(v):
+    if isinstance(v, dict):
+        for x in v.values(): yield from walk(x)
+    elif isinstance(v, list):
+        for x in v: yield from walk(x)
+    elif isinstance(v, str):
+        yield v
+for s in walk(json.load(open(sys.argv[1]))):
+    if f" hook --agent {sys.argv[2]}" in s and not s.startswith("&"):
+        print(s); break
+PY
+}
+
+# Send a payload to any hook command. pt_send_to CMD PAYLOAD
+pt_send_to() {
+    local saved="$PT_HOOK"
+    PT_HOOK="$1"
+    pt_send "$2"
+    PT_HOOK="$saved"
+}
+
+# A Bash call to the installed hook with HELMLOCK_DATA_DIR pointing elsewhere
+# in the agent's environment. pt_bash_env DIR CMD
+pt_bash_env() {
+    out="$(pt_payload PreToolUse Bash "{\"command\": $(pt_json "$2")}" "" "$E2E_TMP" |
+        HELMLOCK_DATA_DIR="$1" bash -c "$PT_HOOK" 2>/dev/null)"
+    rc=$?
+}

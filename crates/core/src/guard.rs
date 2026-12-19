@@ -826,8 +826,14 @@ pub fn is_helmlock_hook_command(cmd: &str) -> bool {
 /// helmlock's hook entries in a settings document, as comparable strings
 /// (the command plus the handler's other fields), and whether any global
 /// switch-off is present.
+///
+/// Each entry also carries where it sits: the object keys above it (the event
+/// it hooks, such as `hooks.PreToolUse`) and the scalar fields of each hook
+/// group on the way (its `matcher`). Otherwise renaming the event or
+/// narrowing the matcher to a tool that never runs would keep the handler
+/// byte-for-byte while it no longer runs before any tool call.
 fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
-    fn walk(v: &Value, out: &mut Vec<String>) {
+    fn walk(v: &Value, ctx: &str, in_array: bool, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {
                 // `bash`: Copilot CLI's handlers (C5).
@@ -836,16 +842,32 @@ fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
                         .and_then(Value::as_str)
                         .is_some_and(is_helmlock_hook_command)
                 }) {
-                    out.push(Value::Object(m.clone()).to_string());
+                    out.push(format!("{ctx}|{}", Value::Object(m.clone())));
                 }
-                m.values().for_each(|c| walk(c, out));
+                // A hook group (an object in an event's list) frames what's
+                // below it with its scalar fields, such as `matcher`.
+                let own: serde_json::Map<String, Value> = if in_array {
+                    m.iter()
+                        .filter(|(_, c)| !c.is_object() && !c.is_array())
+                        .map(|(k, c)| (k.clone(), c.clone()))
+                        .collect()
+                } else {
+                    serde_json::Map::new()
+                };
+                for (k, c) in m {
+                    if c.is_object() || c.is_array() {
+                        let key = serde_json::to_string(k).unwrap_or_default();
+                        let frame = format!("{ctx}/{key}{}", Value::Object(own.clone()));
+                        walk(c, &frame, false, out);
+                    }
+                }
             }
-            Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
+            Value::Array(a) => a.iter().for_each(|c| walk(c, ctx, true, out)),
             _ => {}
         }
     }
     let mut entries = Vec::new();
-    walk(doc, &mut entries);
+    walk(doc, "", false, &mut entries);
     entries.sort();
     (entries, switch_off(doc).is_some())
 }
@@ -953,10 +975,17 @@ fn simulate_edit(tool: &str, input: &Value, current: Option<&str>) -> Option<Str
 fn check_settings_edit(path: &str, raw: &str, input: &GuardInput<'_>) -> Option<GuardHit> {
     let tool = input.tool_name.unwrap_or("");
     let current = (input.read_file)(raw);
-    let before: Value = current
-        .as_deref()
-        .and_then(|t| serde_json::from_str(t).ok())
-        .unwrap_or(Value::Null);
+    // Codex's `config.toml` is TOML; everything else is JSON.
+    let parse = |t: &str| -> Option<Value> {
+        if path.ends_with(".toml") {
+            toml::from_str::<toml::Value>(t)
+                .ok()
+                .and_then(|v| serde_json::to_value(v).ok())
+        } else {
+            serde_json::from_str(t).ok()
+        }
+    };
+    let before: Value = current.as_deref().and_then(parse).unwrap_or(Value::Null);
     let Some(after_text) = input
         .input
         .and_then(|i| simulate_edit(tool, i, current.as_deref()))
@@ -968,7 +997,7 @@ fn check_settings_edit(path: &str, raw: &str, input: &GuardInput<'_>) -> Option<
             ),
         );
     };
-    let Ok(after) = serde_json::from_str::<Value>(&after_text) else {
+    let Some(after) = parse(&after_text) else {
         return hit(
             "self-protection.hooks",
             format!("The edit would leave `{path}` invalid, which disables helmlock's hooks."),
@@ -1364,6 +1393,28 @@ mod tests {
             SETTINGS,
         );
         assert!(timeout.is_some(), "changing our entry");
+        // Found by the protect e2e tests: the entry kept byte-for-byte, but
+        // moved off `PreToolUse` or behind a matcher no tool has.
+        for (old, new) in [
+            ("\"PreToolUse\"", "\"Unused\""),
+            ("\"matcher\": \"*\"", "\"matcher\": \"NoSuchTool\""),
+        ] {
+            let moved = edit(
+                "Edit",
+                path,
+                json!({"file_path": path, "old_string": old, "new_string": new}),
+                SETTINGS,
+            );
+            assert!(moved.is_some(), "{old} -> {new}");
+        }
+        // The user's own hook group next to helmlock's: allowed.
+        let own = edit(
+            "Edit",
+            path,
+            json!({"file_path": path, "old_string": "\"PreToolUse\": [", "new_string": "\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"lint\"}]}, "}),
+            SETTINGS,
+        );
+        assert_eq!(own, None);
         let off = edit(
             "Edit",
             path,

@@ -37,7 +37,7 @@ Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, 
 - **Windows path forms:** both separators, `\\?\`, `\\.\`, `\\localhost\c$\`, alternate data streams (`file::$DATA`), trailing dots and spaces.
 - **macOS:** `/private/var` and `/private/tmp`.
 - **Case:** comparison ignores case.
-- **Wildcards and parents:** a wildcard that could match a protected path (`rm -rf ~/.local/share/glass*`) is caught, and so is deleting or moving a folder that contains one.
+- **Wildcards and parents:** a wildcard that could match a protected path (`rm -rf ~/.local/share/helm*`) is caught, and so is deleting or moving a folder that contains one.
 - **Links:** creating a link to a protected path (`ln -s`, `mklink`, `New-Item -ItemType SymbolicLink`) is stopped.
 
 ## What self-protection can't stop
