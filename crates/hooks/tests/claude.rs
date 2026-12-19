@@ -392,6 +392,68 @@ fn fail_modes_close_only_when_a_strict_rule_could_apply() -> R {
 }
 
 #[test]
+fn a_crash_outside_the_decision_fails_closed_only_when_the_policy_prevents() -> R {
+    use helmlock_hooks::agents::AgentKind;
+    let env = |_: &str| None;
+    let tmp = tempfile::tempdir()?;
+    // Everything observes: a crash never stops the agent.
+    let open = helmlock_hooks::crash_reply(
+        AgentKind::ClaudeCode,
+        &env,
+        Some(tmp.path()),
+        &pre("cat ~/.ssh/id_rsa", "c1"),
+        NOW,
+    );
+    assert_eq!(open, helmlock_hooks::Reply::default());
+    // A blocking rule: the same fail-closed reply as a crashed decision.
+    rules(tmp.path(), "[decisions]\n\"secret-read.ssh\" = \"block\"\n")?;
+    let closed = helmlock_hooks::crash_reply(
+        AgentKind::ClaudeCode,
+        &env,
+        Some(tmp.path()),
+        &pre("ls", "c2"),
+        NOW,
+    );
+    let v = reply_json(&closed.stdout);
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(reason.contains("couldn't check this action"), "{reason}");
+    // A prompt (no strict rule can apply) still passes.
+    let prompt = json!({"session_id": "s", "hook_event_name": "UserPromptSubmit", "prompt": "hi", "prompt_id": "p"});
+    let passed = helmlock_hooks::crash_reply(
+        AgentKind::ClaudeCode,
+        &env,
+        Some(tmp.path()),
+        prompt.to_string().as_bytes(),
+        NOW,
+    );
+    assert_ne!(
+        reply_json(&passed.stdout)["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    assert_eq!(passed.exit_code, 0);
+    // `[fail] block = "open"` is honored.
+    rules(
+        tmp.path(),
+        "[decisions]\n\"secret-read.ssh\" = \"block\"\n[fail]\nblock = \"open\"\n",
+    )?;
+    let lenient = helmlock_hooks::crash_reply(
+        AgentKind::ClaudeCode,
+        &env,
+        Some(tmp.path()),
+        &pre("ls", "c3"),
+        NOW,
+    );
+    assert_ne!(
+        reply_json(&lenient.stdout)["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    Ok(())
+}
+
+#[test]
 fn post_tool_rules_guide_but_never_claim_prevention() -> R {
     let tmp = tempfile::tempdir()?;
     rules(
