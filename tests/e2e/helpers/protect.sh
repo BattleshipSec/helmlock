@@ -61,13 +61,17 @@ pt_send() {
 }
 
 # A Bash tool call through the installed hook. pt_bash CMD [CWD]
+# Each call gets its own tool_use_id (events are merged by it).
+PT_N=0
 pt_bash() {
-    pt_send "$(pt_payload PreToolUse Bash "{\"command\": $(pt_json "$1")}" "" "${2:-$E2E_TMP}")"
+    PT_N=$((PT_N + 1))
+    pt_send "$(pt_payload PreToolUse Bash "{\"command\": $(pt_json "$1")}" "" "${2:-$E2E_TMP}" "toolu_protect_$PT_N")"
 }
 
 # Any tool through the installed hook. pt_tool TOOL INPUT_JSON [CWD]
 pt_tool() {
-    pt_send "$(pt_payload PreToolUse "$1" "$2" "" "${3:-$E2E_TMP}")"
+    PT_N=$((PT_N + 1))
+    pt_send "$(pt_payload PreToolUse "$1" "$2" "" "${3:-$E2E_TMP}" "toolu_protect_$PT_N")"
 }
 
 # Did the last hook call deny? (Claude Code: JSON permissionDecision deny.)
