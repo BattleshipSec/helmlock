@@ -32,3 +32,10 @@ workspace = true
 [[bin]]
 name = "helmlock-verify"
 path = "src/main.rs"
+
+# Shipped in releases next to `helmlock` (archives plus the shell and
+# PowerShell installers), so an auditor can download the verifier alone.
+# No npm package: the workspace's npm installer is `helmlock`'s.
+[package.metadata.dist]
+dist = true
+installers = ["shell", "powershell"]
