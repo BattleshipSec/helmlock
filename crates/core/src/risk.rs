@@ -817,7 +817,9 @@ impl RuleSet {
         self.rules.iter().any(|r| {
             r.policy.phase == phase
                 && r.policy.decision > Decision::Observe
-                && r.def.context.is_some()
+                // `first_seen` before the action is answered from the
+                // session's context (and the store), like `first_contact`.
+                && (r.def.context.is_some() || r.def.first_seen.is_some())
         })
     }
 
@@ -1119,7 +1121,30 @@ fn touched_operands(c: &shell::SimpleCommand) -> Vec<String> {
                 .find_map(|f| w.strip_prefix(f))
                 .map(str::to_owned)
         });
-        return c.operands().map(str::to_owned).chain(filters).collect();
+        // A search tool's first operand is its pattern, not a file
+        // (`grep -rn id_rsa docs/`), unless `-e`/`-f` gave the pattern.
+        let searcher = w(0).is_some_and(|p| {
+            matches!(
+                p.rsplit('/').next().unwrap_or(p),
+                "grep" | "egrep" | "fgrep" | "rg" | "ag"
+            )
+        });
+        let pattern_flag = c.words.iter().skip(1).any(|w| {
+            matches!(w.as_str(), "-e" | "-f" | "--regexp" | "--file")
+                || w.starts_with("--regexp=")
+                || w.starts_with("--file=")
+                || (w.starts_with('-')
+                    && !w.starts_with("--")
+                    && w.len() > 2
+                    && w.ends_with(['e', 'f']))
+        });
+        let skip = usize::from(searcher && !pattern_flag);
+        return c
+            .operands()
+            .skip(skip)
+            .map(str::to_owned)
+            .chain(filters)
+            .collect();
     }
     let mut read = Vec::new();
     let mut words = c.words.iter();
@@ -1742,9 +1767,14 @@ impl Rule {
             evidence.get_or_insert_with(|| url.clone());
         }
         if !self.re().path.is_empty() || d.outside_project {
+            // macOS and Windows file systems ignore case (`~/.SSH/ID_RSA` is
+            // the key), so a path also matches in lower case; a `path_not`
+            // exception in either form still applies.
             let path = u.paths.iter().find(|p| {
-                (self.re().path.is_empty() || any(&self.re().path, p))
-                    && !any(&self.re().path_not, p)
+                let lower = p.to_lowercase();
+                let forms = [p.as_str(), lower.as_str()];
+                (self.re().path.is_empty() || forms.iter().any(|f| any(&self.re().path, f)))
+                    && !forms.iter().any(|f| any(&self.re().path_not, f))
                     && (!d.outside_project || is_outside(p, project))
             })?;
             evidence = Some(match evidence {

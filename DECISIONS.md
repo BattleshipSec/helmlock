@@ -1320,3 +1320,12 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **`--expect-key`** accepts a key id, a full fingerprint or the public key (or a file holding one). Without it, the output calls the bundle self-attested and prints the fingerprint. The CLI's `helmlock evidence verify` takes the same flag; `verify.html` has a text box.
      - **Releases:** `crates/verify` has `[package.metadata.dist] dist = true` with shell and PowerShell installers only (the workspace's npm installer is `helmlock`'s). Regenerating the release workflow produced no change: dist's CI is app-agnostic.
      - **No new dependencies.**
+
+## Detection end-to-end tests: first contact before the action, paths in any case (2026-12-19)
+
+190. **Fixes found by the detect e2e tests (`tests/e2e/detect-*.sh`), which drive each rule family through a live hook payload and an imported transcript and compare the findings.**
+     - **`first_seen` decides before the action:** the hook used to answer every `first_seen` condition with "not new", so `strict`'s `network.new-domain = "ask"` never asked. The hook now answers it from the session's context and the store, as the first contact ever (what `first_contact = { scope = "ever" }` means), and builds the context when such a rule asks or blocks. An unknown history counts as new (fails closed); `policy test` still answers "no" (no session). A contact counts from the call on, so a call that was asked about or denied makes the next one to the same host not new: the same as `first_contact`.
+     - **Paths match in any case:** path rules also try the lower-cased path, because macOS and Windows file systems ignore case (`cat ~/.SSH/ID_RSA` read the key unflagged). `path_not` applies in either form. On case-sensitive systems this over-matches a look-alike folder, on the safe side.
+     - **Search patterns aren't paths:** the first operand of `grep`/`egrep`/`fgrep`/`rg`/`ag` is skipped as a path unless `-e`/`-f` (or a short-flag cluster ending in either) gave the pattern; the conservative reading keeps every operand.
+     - **`busybox <applet>`** is unwrapped like `sudo` or `env`.
+     - **Recorded, not fixed:** self-protection denies `find . -name '*.log' -delete` in any project, even when everything observes, because `.` contains the project's protected agent settings and `-name` filters aren't considered (relaxing it safely needs to know what a protected folder holds); measured misses and false positives are in `misses.toml` and the corpus, published in `docs/detection.md`.
