@@ -39,6 +39,7 @@ impl Seen for StoreSeen<'_> {
 pub(crate) fn tag_event(
     conn: &Connection,
     rules: &RuleSet,
+    contexts: &mut crate::context::ContextCache,
     input: &RiskInput<'_>,
     event_id: &str,
     ts: i64,
@@ -46,7 +47,7 @@ pub(crate) fn tag_event(
     // Provenance rules (C2): build the session's context only when one of
     // them matches on its other conditions.
     let view = if input.context.is_none() && rules.wants_context(input) {
-        Some(crate::context::view(conn, event_id, ts, input)?)
+        Some(crate::context::view(conn, contexts, event_id, ts, input)?)
     } else {
         None
     };
@@ -199,6 +200,15 @@ fn reredact_all(conn: &Connection) -> Result<(), Error> {
 /// Drop all tags and "first seen" state and evaluate every event again, in
 /// time order. Returns the number of events that carry a tag.
 fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
+    // Nothing writes events during the pass: one fold per session, in order.
+    retag_all_with(conn, rules, &mut crate::context::ContextCache::default())
+}
+
+pub(crate) fn retag_all_with(
+    conn: &Connection,
+    rules: &RuleSet,
+    contexts: &mut crate::context::ContextCache,
+) -> Result<u64, Error> {
     conn.execute_batch(
         "DELETE FROM risk_tags; DELETE FROM seen_entities; UPDATE events SET risk_max = 0 WHERE risk_max <> 0;
          DELETE FROM meta WHERE key = 'gaps_checked_rowid';",
@@ -264,7 +274,7 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
             origin: None,
             context: None,
         };
-        if tag_event(conn, rules, &ri, &id, ts)? != Severity::None {
+        if tag_event(conn, rules, contexts, &ri, &id, ts)? != Severity::None {
             tagged += 1;
         }
     }
@@ -286,6 +296,7 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
 pub(crate) fn tag_stored(
     conn: &Connection,
     rules: &RuleSet,
+    contexts: &mut crate::context::ContextCache,
     event_id: &str,
 ) -> Result<Severity, Error> {
     type Row = (
@@ -336,5 +347,5 @@ pub(crate) fn tag_stored(
         origin: None,
         context: None,
     };
-    tag_event(conn, rules, &ri, event_id, ts)
+    tag_event(conn, rules, contexts, &ri, event_id, ts)
 }
