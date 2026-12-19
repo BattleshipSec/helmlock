@@ -29,6 +29,8 @@ npm install -g helmlock
 helmlock demo
 ```
 
+<p align="center"><img src="docs/assets/demo.gif" alt="helmlock demo: helmlock demo starts, an agent session arrives live, helmlock flags a secret sent after a prompt injection, traces it back to the injected page, then replays an rm -rf outside the project" width="900"></p>
+
 ## What is helmlock?
 
 helmlock is a local flight recorder for AI coding agents. It records every prompt, tool call, shell command, file edit, web fetch, MCP call and subagent from **Claude Code, Codex CLI, Cursor, Gemini CLI and Copilot CLI** into a hash-chained, signed log on your machine. Then it tells you what matters: which secrets the agent read, whether any of them left the machine, what outside content tried to steer it, and why each risky action happened.
@@ -36,11 +38,6 @@ helmlock is a local flight recorder for AI coding agents. It records every promp
 It works alongside a sandbox: the sandbox limits what an agent can do, helmlock shows what it did, and can stop the actions you choose before they run. No account, no telemetry; nothing leaves your machine.
 
 > **0.3.0 is out.** [Release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.3.0)
-
-<!-- Demo GIF: put the file at docs/assets/demo.gif, then replace this comment with:
-<p align="center"><img src="docs/assets/demo.gif" alt="helmlock demo: the security overview, then the replay of a risky session" width="900"></p>
--->
-
 ## Why helmlock?
 
 - **See what your agents actually did:** one timeline across every agent, with the exact moment behind each finding.
