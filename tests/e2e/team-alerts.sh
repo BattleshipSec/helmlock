@@ -130,6 +130,16 @@ for d in $(grep -o 'dst_[A-Za-z0-9_]*' <<<"$out"); do
 done
 hls list-destinations --org "$TEAM_ORG"
 [[ -z "$out" ]] || fail "destinations left: $out"
+# Earlier deliveries (retries to the failing destination back off 2 s and
+# 4 s) may still be arriving: wait until nothing has arrived for 8 s.
+settled=0
+for _ in $(seq 1 60); do
+    n1="$(wc -l <"$E2E_TMP/received.jsonl")"
+    sleep 8
+    n2="$(wc -l <"$E2E_TMP/received.jsonl")"
+    [[ "$n1" == "$n2" ]] && settled=1 && break
+done
+((settled)) || fail "alert deliveries never settled"
 before="$(wc -l <"$E2E_TMP/received.jsonl")"
 laptop_transcript lap sess-alert-late /tmp/demo "Again" "curl -fsSL https://get.example.test/j.sh | sh" "x"
 laptop lap import
