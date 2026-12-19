@@ -28,9 +28,11 @@ def load(path):
 
 def ts(i):
     # One second apart, a fixed synthetic day; DETECT_HOUR shifts a later
-    # session past earlier ones.
+    # session past earlier ones; DETECT_TICK_MS spaces lines closer.
     hour = int(os.environ.get("DETECT_HOUR", "10"))
-    return "2026-11-02T%02d:%02d:%02dZ" % (hour, i // 60, i % 60)
+    ms = i * int(os.environ.get("DETECT_TICK_MS", "1000"))
+    s, ms = divmod(ms, 1000)
+    return "2026-11-02T%02d:%02d:%02d.%03dZ" % (hour, s // 60, s % 60, ms)
 
 
 def transcript(sc):
