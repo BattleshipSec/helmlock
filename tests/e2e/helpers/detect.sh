@@ -33,9 +33,16 @@ detect_rule_ids() {
     python3 -I -c 'import sys,tomllib;[print(r["id"]) for r in tomllib.load(open(sys.argv[1],"rb"))["rule"]]' "$DETECT_RULES"
 }
 
-# The built-in severity of a rule.
+# A rule's severity: from rules.toml in the data directory (custom rules and
+# overrides) or else the built-in rules.
 detect_rule_severity() {
-    python3 -I -c 'import sys,tomllib;print(next(r["severity"] for r in tomllib.load(open(sys.argv[1],"rb"))["rule"] if r["id"]==sys.argv[2]))' "$DETECT_RULES" "$1"
+    python3 -I -c '
+import os, sys, tomllib
+rules = []
+for f in sys.argv[2:]:
+    if os.path.exists(f):
+        rules += tomllib.load(open(f, "rb")).get("rule", [])
+print(next(r["severity"] for r in rules if r["id"] == sys.argv[1]))' "$1" "$HELMLOCK_DATA_DIR/rules.toml" "$DETECT_RULES"
 }
 
 # Rules checked only after the tool ran (on its output or the inventory):
