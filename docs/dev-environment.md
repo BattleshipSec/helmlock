@@ -160,6 +160,15 @@ Then rebuild the container. Alternatively, export `HELMLOCK_HOST_CLAUDE_PROJECTS
 To test against the container's own Claude Code sessions instead, run with
 `HELMLOCK_CLAUDE_DIR=$HOME/.claude`.
 
+## Web UI dev server
+
+`pnpm -C web dev` serves the UI with hot reload on port 5173 and proxies
+`/api` and `/auth` to `helmlock up --no-open --port 7777` (or to
+`HELMLOCK_API`). The app opens only through the link helmlock prints when it
+starts. Copy that link and change the port from 7777 to 5173, for example
+`http://127.0.0.1:5173/auth?t=...`. If you open `http://127.0.0.1:5173/`
+without it, you get the "Open the link from your terminal" page.
+
 ## What is deliberately *not* in the container
 
 - Your host home directory, `~/.ssh`, cloud credentials, or the Docker socket.

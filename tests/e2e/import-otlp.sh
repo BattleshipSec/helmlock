@@ -104,11 +104,22 @@ hl import
 expect_rc 0
 expect_contains "$out" "Imported 0 new events"
 
-# A taken port: helmlock says so and runs without the receiver.
-python3 -c 'import socket,sys,time;s=socket.socket();s.bind(("127.0.0.1",int(sys.argv[1])));s.listen();time.sleep(60)' "$IMP_OTLP_PORT" &
+# A taken port: helmlock says so and runs without the receiver. A fresh port,
+# not the one the server above used: that one can linger in TIME_WAIT, where a
+# plain bind fails (so the blocker would die silently) while helmlock's bind,
+# which sets SO_REUSEADDR like every Rust listener on Unix, succeeds. The
+# blocker sets SO_REUSEADDR too and writes a file once it is listening;
+# helmlock's bind still fails against a socket that is listening.
+port="$(free_port)"
+blocker_ready="$E2E_TMP/otlp-blocker.ready"
+rm -f "$blocker_ready"
+python3 -c 'import socket,sys,time
+s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+s.bind(("127.0.0.1",int(sys.argv[1])));s.listen()
+open(sys.argv[2],"w").close();time.sleep(60)' "$port" "$blocker_ready" &
 blocker=$!
-wait_for "! python3 -c 'import socket,sys;socket.socket().bind((\"127.0.0.1\",int(sys.argv[1])))' $IMP_OTLP_PORT" 5
-port="$IMP_OTLP_PORT"
+wait_for "[[ -f '$blocker_ready' ]]" 10 || fail "the port blocker didn't start listening on $port"
+kill -0 "$blocker" 2>/dev/null || fail "the port blocker exited"
 IMP_PORT2="$(free_port)"
 : >"$E2E_TMP/up2.log"
 "$HELMLOCK_BIN" up --port "$IMP_PORT2" --no-open --otlp-port "$port" >"$E2E_TMP/up2.log" 2>&1 &

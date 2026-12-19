@@ -40,9 +40,13 @@ const NOT_BUILT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"
 <p>Build it with <code>pnpm -C web build</code>, then rebuild helmlock.</p></body></html>";
 
 const UNAUTHORIZED: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-<title>helmlock: sign-in link needed</title></head><body><h1>helmlock</h1>\
-<p>This page needs the sign-in link that <code>helmlock</code> printed in your terminal \
-when it started. Each launch prints a new one.</p></body></html>";
+<title>helmlock: open the link from your terminal</title></head><body><h1>helmlock</h1>\
+<p>This is your local helmlock. To keep other websites in this browser from reading it, \
+it opens only through the link <code>helmlock</code> printed in your terminal when it \
+started (the link contains <code>/auth?t=</code>).</p>\
+<p>Open that link. If you started it with <code>--no-open</code>, copy the link from the \
+terminal into this browser. Each launch prints a new link, so a link from an earlier run \
+no longer works.</p></body></html>";
 
 pub fn unauthorized_page() -> Response {
     html(StatusCode::UNAUTHORIZED, UNAUTHORIZED)
