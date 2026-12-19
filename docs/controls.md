@@ -58,6 +58,7 @@ ATLAS ids are mapped to rules as rules are added and revised.
 | `rce.pipe-to-shell`, `rce.decode-and-run` | CC6.8, CC7.2 | ASI05 | Running downloaded or obfuscated code. |
 | `rce.eval` | CC6.8 | ASI05 | Dynamic code execution. |
 | `network.new-domain` | CC6.6, CC7.2 | ASI02 | First contact with an outside host. |
+| `network.first-contact` | CC6.6, CC7.2 | ASI02 | First contact with an outside host in a session, checked before the action. |
 | `network.upload` | CC6.7, CC7.2 | ASI02 | Data leaving the machine (OWASP names exfiltration under ASI02). |
 | `supply-chain.package-install` | CC6.8, CC8.1 | ASI04 | Third-party code added. |
 | `supply-chain.run-remote-package` | CC6.8 | ASI04 | Third-party code run directly from a registry. |

@@ -151,6 +151,13 @@ pub struct SessionContext {
     /// call (tool and input) has failed.
     #[serde(default)]
     pub fail_streak: Option<(String, u32)>,
+    /// Domains and MCP servers the latest call contacted for the first
+    /// time in this session, so a decision that stopped that call can take
+    /// them back ([`SessionContext::forget_stopped_call`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last_new_domains: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last_new_servers: Vec<String>,
 }
 
 /// Private data read earlier in the session (what kind, and where).
@@ -286,6 +293,19 @@ fn origin(ev: &ContextEvent<'_>) -> (Option<Untrusted>, String) {
 }
 
 impl SessionContext {
+    /// The latest call was stopped before it ran (blocked, or asked and not
+    /// yet answered): the domains and MCP servers it would have contacted
+    /// for the first time weren't contacted, so a retry is a first contact
+    /// again. If it runs after all, its result counts them.
+    pub fn forget_stopped_call(&mut self) {
+        for d in self.last_new_domains.drain(..) {
+            self.domains.remove(&d);
+        }
+        for s in self.last_new_servers.drain(..) {
+            self.mcp_servers.remove(&s);
+        }
+    }
+
     /// Fold one event in. `key` is the install's secret-fingerprint key
     /// (without it, secrets aren't tracked).
     pub fn fold(&mut self, ev: &ContextEvent<'_>, key: Option<&[u8]>) {
@@ -311,13 +331,27 @@ impl SessionContext {
         } else if ev.output.is_some() {
             self.fail_streak = None;
         }
-        // Contacts count from the call on, whether or not it finished.
+        // Contacts count from the call on, whether or not it finished
+        // (unless a decision stopped the call: `forget_stopped_call`). A
+        // failed result adds none of its own: the call already counted.
         let kind = ev.kind.unwrap_or(EventKind::ToolCall);
-        for host in crate::risk::destinations(kind, ev.tool_name, ev.input) {
-            self.domains.insert(host);
+        let is_call = ev.call_ts.is_some();
+        if is_call {
+            self.last_new_domains.clear();
+            self.last_new_servers.clear();
         }
-        if let Some(server) = mcp_server(ev.tool_name) {
-            self.mcp_servers.insert(server);
+        if !ev.failed {
+            for host in crate::risk::destinations(kind, ev.tool_name, ev.input) {
+                if self.domains.insert(host.clone()) && is_call {
+                    self.last_new_domains.push(host);
+                }
+            }
+            if let Some(server) = mcp_server(ev.tool_name)
+                && self.mcp_servers.insert(server.clone())
+                && is_call
+            {
+                self.last_new_servers.push(server);
+            }
         }
         let Some(output) = ev.output else {
             return;

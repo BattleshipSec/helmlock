@@ -760,6 +760,14 @@ pub fn run_limited(
             == Some("PostToolUseFailure");
         approval::native_outcome(root, &action, &spool_file, failed, now);
     }
+    // Cursor and Gemini CLI take no context before the tool, so a pre-tool
+    // rule's guidance goes with the tool's result (DECISIONS #139).
+    let carried =
+        if action.phase == Phase::Post && matches!(agent, AgentKind::Cursor | AgentKind::Gemini) {
+            pre_guidance(&policy.rules, &action)
+        } else {
+            None
+        };
     let e = &action.event;
     // Fast path: nothing above observe could apply, and nothing to report.
     if policy
@@ -767,7 +775,8 @@ pub fn run_limited(
         .strictest_for(action.phase, e.kind, e.tool_name.as_deref())
         == Decision::Observe
     {
-        return render(agent, &action, &Outcome::allowed(paused), payload, &value);
+        let outcome = with_carried(Outcome::allowed(paused), carried);
+        return render(agent, &action, &outcome, payload, &value);
     }
     let fingerprint = policy.rules.fingerprint().to_owned();
     let source = policy.source;
@@ -884,7 +893,42 @@ pub fn run_limited(
         };
         return render(agent, &action, &resolved, payload, &value);
     }
+    let outcome = with_carried(outcome, carried);
     render(agent, &action, &outcome, payload, &value)
+}
+
+/// The guidance a pre-tool `guide` rule gave the call a post-tool event is
+/// about, for agents that only take context with the result. The user saw
+/// the rule's message before the tool ran, so only the guidance is carried.
+fn pre_guidance(rules: &RuleSet, action: &Action) -> Option<String> {
+    let mut call = action.clone();
+    let tool = call.event.tool_name.clone()?;
+    call.phase = Phase::Pre;
+    call.event.kind = helmlock_ingest::tool_kind(&tool);
+    call.event.output = None;
+    if rules.strictest_for(Phase::Pre, call.event.kind, Some(&tool)) < Decision::Guide {
+        return None;
+    }
+    let v = evaluate(rules, &call);
+    (v.decision == Decision::Guide && !v.guidance.is_empty()).then_some(v.guidance)
+}
+
+/// Add carried guidance to a post-tool outcome that doesn't stop anything.
+fn with_carried(mut o: Outcome, carried: Option<String>) -> Outcome {
+    let Some(g) = carried else { return o };
+    if o.enforced || o.verdict.decision > Decision::Guide {
+        return o;
+    }
+    if o.verdict.decision < Decision::Warn {
+        o.verdict.message.clear();
+    }
+    o.verdict.decision = Decision::Guide;
+    o.verdict.guidance = if o.verdict.guidance.is_empty() {
+        g
+    } else {
+        format!("{} {g}", o.verdict.guidance)
+    };
+    o
 }
 
 /// The reply after the hook crashed outside the decision (which has its own
