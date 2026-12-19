@@ -500,6 +500,11 @@ fn git_repo_of(project: &std::path::Path) -> Option<String> {
         return None;
     }
     let read = |p: &std::path::Path| -> Option<String> {
+        // Regular files only: opening a FIFO (or a device) named `config`
+        // or `.git` would block the importer forever.
+        if !std::fs::metadata(p).ok()?.is_file() {
+            return None;
+        }
         let f = std::fs::File::open(p).ok()?;
         if f.metadata().ok()?.len() > MAX_CONFIG {
             return None;

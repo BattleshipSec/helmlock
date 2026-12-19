@@ -414,6 +414,12 @@ pub(crate) fn check(db: &dyn Db, seals: &Seals) -> Result<Checked, Error> {
                                 &[key.as_str().into()],
                             )?
                             .is_none();
+                    // A Postgres store applies per-organization retention,
+                    // which deletes old sessions with their events and
+                    // findings: that's pruning, not tampering.
+                    if event_gone && db.dialect() == crate::db::Dialect::Postgres {
+                        continue;
+                    }
                     out.problem = Some(problem(
                         Some(*seq),
                         match (empty, event_gone) {

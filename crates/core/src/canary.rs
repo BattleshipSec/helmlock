@@ -136,15 +136,22 @@ pub fn rules_toml(canaries: &[Canary], home: Option<&str>) -> String {
         // Either separator: Windows paths arrive with backslashes.
         let sep = |s: &str| regex::escape(s).replace('/', r"[/\\]");
         paths.push(format!("(?i)^{}$", sep(&p)));
-        if let Some(rel) = home
-            .map(|h| h.replace('\\', "/").trim_end_matches('/').to_owned())
-            .and_then(|h| p.strip_prefix(&format!("{h}/")).map(str::to_owned))
-        {
+        let home_norm = home.map(|h| h.replace('\\', "/").trim_end_matches('/').to_owned());
+        if let Some((h, rel)) = home_norm.as_ref().and_then(|h| {
+            p.strip_prefix(&format!("{h}/"))
+                .map(|r| (h.clone(), r.to_owned()))
+        }) {
             // Any spelling of the home directory (`~`, `$HOME`, `${HOME}`,
-            // `~/x/../`): the whole home-relative path as a suffix after a
-            // separator. Anchoring the prefix missed `${HOME}/…` and paths
-            // with `..` (found by the protect e2e tests).
-            paths.push(format!(r"(?i)(^|[/\\]){}$", sep(&rel)));
+            // `%USERPROFILE%`, `$env:USERPROFILE`, the path itself), then
+            // any `dir/..` detours, then the home-relative path. Anchored to
+            // a home spelling, so `notes.txt` in a project doesn't match a
+            // canary at `~/notes.txt` (the protect e2e tests found the
+            // `${HOME}` and `..` misses; the review found the over-match).
+            paths.push(format!(
+                r"(?i)^(~|\$HOME|\$\{{HOME\}}|%USERPROFILE%|\$env:USERPROFILE|{})([/\\][^/\\]+[/\\]\.\.)*[/\\]{}$",
+                sep(&h),
+                sep(&rel)
+            ));
         }
     }
     let tokens: Vec<String> = canaries.iter().map(|c| regex::escape(&c.token)).collect();
@@ -256,6 +263,22 @@ mod tests {
             )
             .contains(&"canary.read".to_owned())
         );
+        // A file with the same relative path in a project isn't the canary.
+        for cmd in [
+            "cat /work/proj/.aws/credentials.backup",
+            "cat ./.aws/credentials.backup",
+        ] {
+            assert!(
+                !hits(
+                    EventKind::ShellCommand,
+                    "Bash",
+                    json!({ "command": cmd }),
+                    None
+                )
+                .contains(&"canary.read".to_owned()),
+                "{cmd}"
+            );
+        }
         for cmd in [
             "cat ${HOME}/.aws/credentials.backup",
             "cat ~/.aws/../.aws/credentials.backup",

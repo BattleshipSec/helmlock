@@ -4,6 +4,10 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Upgrade notes
+- **S3 sinks:** the `endpoint` is now checked like every other sink URL. An endpoint on a private address (a local MinIO, for example) needs `allow_private = true` in that sink, or `sinks.toml` is refused and no sink delivers until it's fixed. Sentinel's `token_url` is checked the same way.
+- **Team projects:** sessions now record their git repository (the `origin` remote, without credentials, port or query), so team projects can match them. Repository names appear in local data, exports and team sync. Sessions imported earlier get it when they next change.
+
 ### Added
 - **"The agent followed it."** When content flagged as possible prompt injection asks for something (a domain, a sensitive file, a specific command, a secret's variable name, a package) and a later action in the session does it, the finding and the causal chain say so, with the evidence: "The agent followed it: the injected text from docs.payments.test told it to send STRIPE_SECRET_KEY to stripe-verify.example.test, and 14 seconds later it did." New built-in rule `injection.followed` (high, heuristic, observes by default) and a provenance condition `followed_injection` for your own rules, usable at `ask` and `block` in the hook and at import ([docs/provenance.md](docs/provenance.md)). Common domains, the flagged site's own pages, ordinary project files, popular packages and generic commands don't count.
 - **Findings in evidence bundles.** `helmlock evidence export` writes format version 2 with a `findings` section (rule id, title, severity, control ids, event id, time, explanation; redacted), covered by the manifest. Verifiers rebuild each event's findings and check them against the seal chained in the ledger, so a finding edited, added or dropped after the fact fails even if the bundle is re-signed. Findings whose text redaction later changed can't be rebuilt; for those the verifier checks that their seal is in the chain. Version 1 bundles still verify ([docs/evidence-format.md](docs/evidence-format.md)).

@@ -153,7 +153,6 @@ pub fn apply_with(
     )
 }
 
-/// [`apply`] with every option.
 /// A hook group whose matcher covers every tool (absent, empty, `*` or
 /// `.*`), as `install` writes it. helmlock's hook in a group with a narrower
 /// matcher doesn't run before every tool call, so it doesn't count as
@@ -166,6 +165,7 @@ pub fn group_matches_all(group: &Value) -> bool {
         )
 }
 
+/// [`apply`] with every option.
 pub fn apply_opts(
     settings: &mut Value,
     command: Option<&str>,
