@@ -3,34 +3,36 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design tokens. Risk colors (red, orange, amber, blue) are reserved for risk
- * and never used for actions or decoration. Primary actions, focus rings and
- * selection are neutral ink. The brand's "international orange" (the color of
- * real flight recorders) appears only in the logo.
+ * Design tokens: the helmlock "Violet night" palette (helmlock.dev; logo in
+ * docs/assets/brand): violet #A78BFA, night #17142B, mist #EEEAFE. Violet is
+ * the brand and the primary action color; text and surfaces are tinted
+ * night. Risk colors (red, orange, amber, blue) are reserved for risk and
+ * never used for actions or decoration.
  */
 :root {
   --radius: 0.625rem;
-  --background: oklch(0.99 0.002 90);
-  --foreground: oklch(0.2 0.01 270);
+  --background: oklch(0.985 0.005 295);
+  --foreground: oklch(0.22 0.04 288);
   --card: oklch(1 0 0);
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
-  --muted: oklch(0.96 0.004 270);
-  --muted-foreground: oklch(0.5 0.015 270);
-  --border: oklch(0.92 0.004 270);
-  --input: oklch(0.89 0.005 270);
-  --ring: oklch(0.55 0.02 270);
-  --primary: oklch(0.24 0.012 270);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.005 270);
+  --muted: oklch(0.955 0.012 295);
+  --muted-foreground: oklch(0.48 0.03 290);
+  --border: oklch(0.915 0.014 295);
+  --input: oklch(0.88 0.018 295);
+  --ring: oklch(0.6 0.17 293);
+  --primary: oklch(0.5 0.2 293);
+  --primary-foreground: oklch(0.99 0.005 295);
+  --secondary: oklch(0.95 0.015 295);
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.95 0.005 270);
+  --accent: oklch(0.94 0.025 295);
   --accent-foreground: var(--foreground);
-  --brand: oklch(0.68 0.2 45);
+  --brand: oklch(0.709 0.159 293.5);
+  --brand-ink: oklch(0.205 0.045 288);
   --destructive: oklch(0.58 0.22 27);
-  --sidebar: oklch(0.975 0.003 90);
-  --sidebar-border: oklch(0.925 0.004 270);
+  --sidebar: oklch(0.97 0.01 295);
+  --sidebar-border: oklch(0.915 0.014 295);
 
   --risk-critical: oklch(0.6 0.24 22);
   --risk-high: oklch(0.66 0.2 40);
@@ -40,33 +42,34 @@
 }
 
 .dark {
-  --background: oklch(0.155 0.006 270);
-  --foreground: oklch(0.95 0.004 270);
-  --card: oklch(0.19 0.007 270);
+  --background: oklch(0.205 0.045 288);
+  --foreground: oklch(0.945 0.03 296);
+  --card: oklch(0.24 0.05 288);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.2 0.008 270);
+  --popover: oklch(0.255 0.05 288);
   --popover-foreground: var(--foreground);
-  --muted: oklch(0.23 0.008 270);
-  --muted-foreground: oklch(0.68 0.012 270);
-  --border: oklch(0.27 0.008 270);
-  --input: oklch(0.3 0.008 270);
-  --ring: oklch(0.7 0.02 270);
-  --primary: oklch(0.93 0.005 270);
-  --primary-foreground: oklch(0.17 0.006 270);
-  --secondary: oklch(0.24 0.008 270);
+  --muted: oklch(0.275 0.05 288);
+  --muted-foreground: oklch(0.75 0.04 292);
+  --border: oklch(0.32 0.05 288);
+  --input: oklch(0.35 0.05 288);
+  --ring: oklch(0.709 0.159 293.5);
+  --primary: oklch(0.709 0.159 293.5);
+  --primary-foreground: oklch(0.205 0.045 288);
+  --secondary: oklch(0.28 0.05 288);
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.26 0.008 270);
+  --accent: oklch(0.3 0.06 290);
   --accent-foreground: var(--foreground);
-  --brand: oklch(0.72 0.19 48);
+  --brand: oklch(0.709 0.159 293.5);
+  --brand-ink: oklch(0.205 0.045 288);
   --destructive: oklch(0.65 0.22 25);
-  --sidebar: oklch(0.135 0.006 270);
-  --sidebar-border: oklch(0.235 0.007 270);
+  --sidebar: oklch(0.18 0.04 288);
+  --sidebar-border: oklch(0.285 0.05 288);
 
   --risk-critical: oklch(0.68 0.23 22);
   --risk-high: oklch(0.73 0.18 42);
   --risk-medium: oklch(0.82 0.15 80);
   --risk-low: oklch(0.72 0.12 235);
-  --risk-info: oklch(0.65 0.03 270);
+  --risk-info: oklch(0.68 0.03 280);
 }
 
 @theme inline {
@@ -102,6 +105,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
   --color-destructive: var(--destructive);
   --color-sidebar: var(--sidebar);
   --color-sidebar-border: var(--sidebar-border);

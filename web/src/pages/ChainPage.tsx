@@ -15,7 +15,7 @@ const RELATION: Record<ChainRelation, { label: string; tone: string }> = {
   secret_source: { label: "Secret seen here", tone: "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300" },
   injection: { label: "Possible injection", tone: "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300" },
   context: { label: "Input read", tone: "border-border bg-muted text-muted-foreground" },
-  reasoning: { label: "Reasoning", tone: "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300" },
+  reasoning: { label: "Reasoning", tone: "border-slate-500/40 bg-slate-500/10 text-slate-700 dark:text-slate-300" },
   parent: { label: "Call / launch", tone: "border-border bg-muted text-muted-foreground" },
   target: { label: "This event", tone: "border-primary/50 bg-primary/10 text-primary" },
 };

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/brand/helmlock-mark-on-night.svg" width="96" height="96" alt="helmlock logo"></p>
+
 # helmlock
 
 **Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened.**
