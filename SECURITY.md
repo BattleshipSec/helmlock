@@ -34,7 +34,7 @@ In scope, for example:
 
 Out of scope (documented limitations, not vulnerabilities):
 - **Someone with full control of your machine or user account** can read the database and rewrite the ledger together with its local signing key. Local checkpoints detect partial or accidental tampering, not a determined local attacker. See "Tamper evidence, honestly" in the README.
-- **Deleting the newest records** after the last signed checkpoint is detected only once a later checkpoint exists (`verify` reports how many records are uncovered).
+- **Deleting the newest records** after the last signed checkpoint is detected only once a later checkpoint exists (`verify` reports how many records are uncovered). Deleting the newest checkpoints along with what they cover rolls the store back to an earlier checkpoint, which a local `verify` can't detect either; the team server's anchored checkpoints or an earlier evidence bundle can.
 - **Redaction is pattern-based.** Secrets in unrecognized formats can appear in previews. Raw records always contain everything and stay on your machine.
 - Exit codes shown in the UI are best-effort (Claude Code doesn't record them).
 

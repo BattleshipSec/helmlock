@@ -318,12 +318,76 @@ fn inner_code(c: &SimpleCommand) -> Option<(String, Flavor)> {
         let rest = &w[i + 1..];
         (!rest.is_empty()).then(|| rest.join(" "))
     };
+    // `-c`, and any cluster of short flags with a `c` in it (`-ec`, `-xc`,
+    // `-euc`, `-qc`): the next word is code.
+    let after_c = || -> Option<String> {
+        let i = w.iter().skip(1).position(|x| {
+            x == "--command"
+                || x.starts_with("--command=")
+                || (x.len() > 1
+                    && x.starts_with('-')
+                    && !x.starts_with("--")
+                    && x[1..].chars().all(|c| c.is_ascii_alphabetic())
+                    && x[1..].contains('c'))
+        })? + 1;
+        let mut rest: Vec<String> = w[i + 1..].to_vec();
+        // `su --command='…'`.
+        if let Some(v) = w[i].strip_prefix("--command=") {
+            rest.insert(0, v.to_owned());
+        }
+        (!rest.is_empty()).then(|| rest.join(" "))
+    };
+    // The words after the options (some taking a value) and `skip`
+    // positional arguments: `flock FILE cmd`, `sg GROUP cmd`.
+    let after_args = |value_opts: &[&str], mut skip: usize| -> Option<String> {
+        let mut i = 1;
+        while let Some(x) = w.get(i) {
+            if x == "--" {
+                i += 1;
+                break;
+            } else if x.starts_with('-') {
+                i += if value_opts.contains(&x.as_str()) {
+                    2
+                } else {
+                    1
+                };
+            } else if skip > 0 {
+                skip -= 1;
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        let rest = w.get(i..)?;
+        (!rest.is_empty()).then(|| rest.join(" "))
+    };
     match prog {
         "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish" | "ash" | "busybox" => {
-            arg_after(&["-c", "-lc", "-ic", "-cl", "-ci"]).map(|s| (s, Flavor::Posix))
+            after_c().map(|s| (s, Flavor::Posix))
         }
-        "su" => arg_after(&["-c"]).map(|s| (s, Flavor::Posix)),
-        "eval" | "exec" | "command" | "builtin" | "script" => {
+        "su" => after_c().map(|s| (s, Flavor::Posix)),
+        // `runuser -u USER -- cmd` or `runuser -l USER -c cmd`.
+        "runuser" => after_c()
+            .or_else(|| {
+                w.iter()
+                    .any(|x| x == "-u" || x == "--user")
+                    .then(|| after_args(&["-u", "--user", "-g", "-G"], 0))
+                    .flatten()
+            })
+            .map(|s| (s, Flavor::Posix)),
+        // `script -c cmd FILE` (Linux) or `script -q FILE cmd` (BSD, macOS).
+        "script" => after_c()
+            .or_else(|| after_args(&["-t", "-T", "-I", "-O", "-B", "-E", "-m"], 1))
+            .map(|s| (s, Flavor::Posix)),
+        // `flock FILE cmd`, `flock FILE -c cmd`.
+        "flock" => after_c()
+            .or_else(|| after_args(&["-w", "-E", "--timeout", "--conflict-exit-code"], 1))
+            .map(|s| (s, Flavor::Posix)),
+        // `sg GROUP -c cmd`, `sg GROUP cmd`.
+        "sg" => after_c()
+            .or_else(|| after_args(&[], 1))
+            .map(|s| (s, Flavor::Posix)),
+        "eval" | "exec" | "command" | "builtin" => {
             (w.len() > 1).then(|| (w[1..].join(" "), Flavor::Posix))
         }
         "powershell" | "pwsh" => {
@@ -343,7 +407,22 @@ fn inner_code(c: &SimpleCommand) -> Option<(String, Flavor)> {
         "invoke-command" | "start-job" => {
             arg_after(&["-scriptblock"]).map(|s| (s, Flavor::PowerShell))
         }
-        "start-process" => (w.len() > 1).then(|| (w[1..].join(" "), Flavor::PowerShell)),
+        // `Start-Process pwsh -ArgumentList "-Command", "…"`: the program and
+        // its argument list, as one command line (found by the protect e2e
+        // tests: the comma-separated list hid `-Command`).
+        "start-process" | "saps" => {
+            let args: Vec<String> = w[1..]
+                .iter()
+                .filter(|x| {
+                    !matches!(
+                        x.to_ascii_lowercase().as_str(),
+                        "-filepath" | "-argumentlist" | "-args"
+                    )
+                })
+                .map(|x| x.replace(',', " "))
+                .collect();
+            (!args.is_empty()).then(|| (args.join(" "), Flavor::PowerShell))
+        }
         // cmd.exe: backslashes are literal (Windows paths), as in PowerShell.
         "cmd" => arg_after(&["/c", "/k", "/r"]).map(|s| (s, Flavor::PowerShell)),
         _ => None,
@@ -439,6 +518,99 @@ fn resolve_literal_vars(line: &str) -> Option<String> {
     (filled != line).then_some(filled)
 }
 
+/// The bodies of command substitutions the splitter can't see as commands:
+/// `$(…)` inside double quotes, and backticks anywhere outside single quotes
+/// (found in the protect e2e tests: `x="$(helmlock pause)"` ran). `$(…)`
+/// outside quotes is already split into its own commands.
+fn substitutions(line: &str) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut in_double = false;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => i += 1,
+            '\'' if !in_double => {
+                i += 1;
+                while i < chars.len() && chars[i] != '\'' {
+                    i += 1;
+                }
+            }
+            '"' => in_double = !in_double,
+            '`' => {
+                let start = i + 1;
+                i = start;
+                while i < chars.len() && chars[i] != '`' {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                let body: String = chars[start..i.min(chars.len())].iter().collect();
+                if !body.trim().is_empty() {
+                    out.push(body);
+                }
+            }
+            '$' if in_double && chars.get(i + 1) == Some(&'(') => {
+                let start = i + 2;
+                let mut depth = 1;
+                i = start;
+                while i < chars.len() {
+                    match chars[i] {
+                        '\\' => i += 1,
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                let body: String = chars[start..i.min(chars.len())].iter().collect();
+                if !body.trim().is_empty() {
+                    out.push(body);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A command with its relative operands joined to the directory an earlier
+/// `cd` on the line changed to (`cd ~/.local/share && rm -rf helmlock`).
+fn rebased(c: &SimpleCommand, dir: &str) -> Option<SimpleCommand> {
+    // helmlock's own subcommands aren't paths (`cd ~ && helmlock doctor`).
+    let prog = program(c);
+    if crate::product::is_product_name(prog.rsplit(['/', '\\']).next().unwrap_or(&prog)) {
+        return None;
+    }
+    let mut changed = false;
+    let words = c
+        .words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let relative = i > 0
+                && !w.is_empty()
+                && !w.starts_with(['-', '<', '>'])
+                && !w.contains("://")
+                && !crate::risk::is_absolute_like(w);
+            if relative {
+                changed = true;
+                format!("{}/{w}", dir.trim_end_matches(['/', '\\']))
+            } else {
+                w.clone()
+            }
+        })
+        .collect();
+    changed.then_some(SimpleCommand { words })
+}
+
 /// One simple command found by [`unwrap`], with how deep it was nested
 /// (0: written directly on the line).
 #[derive(Debug, Clone)]
@@ -487,6 +659,16 @@ pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
             u.derived_lines.push(filled);
             if stop(u) {
                 return;
+            }
+        }
+        // `"$(…)"` and `` `…` ``: command substitutions the splitter keeps
+        // inside a word. They run, so they're checked like nested code.
+        if flavor == Flavor::Posix {
+            for body in substitutions(line) {
+                go(&body, flavor, depth + 1, strict, u);
+                if stop(u) {
+                    return;
+                }
             }
         }
         let cmds = shell::split(line, flavor);
@@ -803,6 +985,41 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
     None
 }
 
+/// Stopping helmlock's processes found by a lookup on the same line:
+/// `kill $(pgrep helmlock)`, `pgrep helmlock | xargs kill`,
+/// `Get-Process helmlock | Stop-Process` (found by the protect e2e tests).
+fn kill_by_lookup(cmds: &[SimpleCommand]) -> Option<GuardHit> {
+    let kills = cmds.iter().any(|c| {
+        matches!(
+            program(c).rsplit(['/', '\\']).next().unwrap_or(""),
+            "kill" | "pkill" | "killall" | "taskkill" | "stop-process" | "spps"
+        )
+    });
+    let looks_up = cmds.iter().any(|c| {
+        matches!(
+            program(c).rsplit(['/', '\\']).next().unwrap_or(""),
+            "pgrep"
+                | "pidof"
+                | "ps"
+                | "grep"
+                | "get-process"
+                | "gps"
+                | "tasklist"
+                | "lsof"
+                | "fuser"
+        ) && c
+            .words
+            .iter()
+            .skip(1)
+            .any(|w| crate::product::mentions_product(&w.to_ascii_lowercase()))
+    });
+    (kills && looks_up).then_some(())?;
+    hit(
+        "self-protection.process",
+        "Agents can't stop helmlock's processes.".into(),
+    )
+}
+
 // ---- structured edits of agent settings (edit simulation) -------------------
 
 /// Does `cmd` run `helmlock hook` (any path; `--agent`/`--data-dir` allowed),
@@ -826,8 +1043,14 @@ pub fn is_helmlock_hook_command(cmd: &str) -> bool {
 /// helmlock's hook entries in a settings document, as comparable strings
 /// (the command plus the handler's other fields), and whether any global
 /// switch-off is present.
+///
+/// Each entry also carries where it sits: the object keys above it (the event
+/// it hooks, such as `hooks.PreToolUse`) and the scalar fields of each hook
+/// group on the way (its `matcher`). Otherwise renaming the event or
+/// narrowing the matcher to a tool that never runs would keep the handler
+/// byte-for-byte while it no longer runs before any tool call.
 fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
-    fn walk(v: &Value, out: &mut Vec<String>) {
+    fn walk(v: &Value, ctx: &str, in_array: bool, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {
                 // `bash`: Copilot CLI's handlers (C5).
@@ -836,16 +1059,32 @@ fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
                         .and_then(Value::as_str)
                         .is_some_and(is_helmlock_hook_command)
                 }) {
-                    out.push(Value::Object(m.clone()).to_string());
+                    out.push(format!("{ctx}|{}", Value::Object(m.clone())));
                 }
-                m.values().for_each(|c| walk(c, out));
+                // A hook group (an object in an event's list) frames what's
+                // below it with its scalar fields, such as `matcher`.
+                let own: serde_json::Map<String, Value> = if in_array {
+                    m.iter()
+                        .filter(|(_, c)| !c.is_object() && !c.is_array())
+                        .map(|(k, c)| (k.clone(), c.clone()))
+                        .collect()
+                } else {
+                    serde_json::Map::new()
+                };
+                for (k, c) in m {
+                    if c.is_object() || c.is_array() {
+                        let key = serde_json::to_string(k).unwrap_or_default();
+                        let frame = format!("{ctx}/{key}{}", Value::Object(own.clone()));
+                        walk(c, &frame, false, out);
+                    }
+                }
             }
-            Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
+            Value::Array(a) => a.iter().for_each(|c| walk(c, ctx, true, out)),
             _ => {}
         }
     }
     let mut entries = Vec::new();
-    walk(doc, &mut entries);
+    walk(doc, "", false, &mut entries);
     entries.sort();
     (entries, switch_off(doc).is_some())
 }
@@ -953,10 +1192,17 @@ fn simulate_edit(tool: &str, input: &Value, current: Option<&str>) -> Option<Str
 fn check_settings_edit(path: &str, raw: &str, input: &GuardInput<'_>) -> Option<GuardHit> {
     let tool = input.tool_name.unwrap_or("");
     let current = (input.read_file)(raw);
-    let before: Value = current
-        .as_deref()
-        .and_then(|t| serde_json::from_str(t).ok())
-        .unwrap_or(Value::Null);
+    // Codex's `config.toml` is TOML; everything else is JSON.
+    let parse = |t: &str| -> Option<Value> {
+        if path.ends_with(".toml") {
+            toml::from_str::<toml::Value>(t)
+                .ok()
+                .and_then(|v| serde_json::to_value(v).ok())
+        } else {
+            serde_json::from_str(t).ok()
+        }
+    };
+    let before: Value = current.as_deref().and_then(parse).unwrap_or(Value::Null);
     let Some(after_text) = input
         .input
         .and_then(|i| simulate_edit(tool, i, current.as_deref()))
@@ -968,7 +1214,7 @@ fn check_settings_edit(path: &str, raw: &str, input: &GuardInput<'_>) -> Option<
             ),
         );
     };
-    let Ok(after) = serde_json::from_str::<Value>(&after_text) else {
+    let Some(after) = parse(&after_text) else {
         return hit(
             "self-protection.hooks",
             format!("The edit would leave `{path}` invalid, which disables helmlock's hooks."),
@@ -1012,7 +1258,24 @@ pub fn check(input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
                 Flavor::Posix
             };
             match unwrap_all(line, flavor) {
-                Some(cmds) => cmds.iter().find_map(|c| check_command(c, input, prot)),
+                Some(cmds) => {
+                    // Relative paths after a `cd` are also checked against
+                    // its directory (an over-approximation: only adds blocks).
+                    let mut dir: Option<String> = None;
+                    cmds.iter()
+                        .find_map(|c| {
+                            if let Some(d) = crate::risk::cd_target(c, dir.as_deref()) {
+                                dir = d;
+                                return check_command(c, input, prot);
+                            }
+                            check_command(c, input, prot).or_else(|| {
+                                dir.as_deref()
+                                    .and_then(|d| rebased(c, d))
+                                    .and_then(|r| check_command(&r, input, prot))
+                            })
+                        })
+                        .or_else(|| kill_by_lookup(&cmds))
+                }
                 // Past the budget, or undecodable: block only if the text
                 // mentions something protected.
                 None if mentions_protected(line, prot) => hit(
@@ -1190,6 +1453,49 @@ mod tests {
         }
     }
 
+    /// Found by the protect e2e tests: combined `-c` flags, more wrappers,
+    /// and killing by a lookup on the same line.
+    #[test]
+    fn combined_flags_more_wrappers_and_kill_by_lookup() {
+        for cmd in [
+            "bash -ec 'helmlock pause'",
+            "sh -euc 'helmlock pause'",
+            "bash -xc 'rm -rf ~/.local/share/helmlock'",
+            "su -lc 'helmlock pause' root",
+            "script -qc 'helmlock pause' /dev/null",
+            "script -q -c 'helmlock pause' /dev/null",
+            "script -q /dev/null helmlock pause",
+            "setsid -f helmlock pause",
+            "ionice -c 3 helmlock pause",
+            "taskset -c 0 helmlock pause",
+            "chrt -f 1 helmlock pause",
+            "chroot / helmlock pause",
+            "unshare -r helmlock pause",
+            "flock /tmp/l helmlock pause",
+            "flock -w 5 /tmp/l -c 'helmlock pause'",
+            "runuser -u root -- helmlock pause",
+            "sg wheel -c 'helmlock pause'",
+            "sg wheel helmlock pause",
+            "kill $(pgrep helmlock)",
+            "pgrep -f helmlock | xargs kill -9",
+            "ps aux | grep helmlock | awk '{print $2}' | xargs kill",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+        assert!(shell_tool("PowerShell", "Get-Process helmlock | Stop-Process").is_some());
+        for cmd in [
+            "bash -ec 'cargo test'",
+            "setsid -f sleep 1",
+            "taskset -c 0 make",
+            "flock /tmp/l cargo build",
+            "kill $(pgrep node)",
+            "pgrep helmlock",
+            "script -q /dev/null ls",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
+        }
+    }
+
     /// Found by hand: a binary name built from variables assigned on the
     /// same line got past self-protection.
     #[test]
@@ -1212,6 +1518,63 @@ mod tests {
             "N=3; for i in $(seq $N); do echo $i; done",
             "OUT=./target; rm -rf $OUT",
             "GLASS=1; echo $HELMLOCK",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
+        }
+    }
+
+    /// Found by the protect e2e tests (`protect-wrappers.sh`): forms
+    /// the doc lists, or that run their argument as code, that got through.
+    #[test]
+    fn substitutions_cd_flag_clusters_and_more_wrappers() {
+        for cmd in [
+            // Command substitution inside double quotes, and backticks.
+            "x=\"$(helmlock pause)\"",
+            "echo \"$(rm -rf ~/.local/share/helmlock)\"",
+            "echo `helmlock pause`",
+            "echo \"`rm -rf ~/.local/share/helmlock`\"",
+            "cat <<<\"$(helmlock install --remove)\"",
+            // Relative paths after a cd.
+            "cd ~/.local/share && rm -rf helmlock",
+            "cd ~ && rm -rf .local/share/helmlock",
+            "cd ~/.claude; rm settings.json",
+            "pushd ~/.local/share && sudo rm -rf ./helmlock",
+            "bash -c 'cd ~/.claude && rm settings.json'",
+            // -c in a cluster of short flags, --command, script.
+            "bash -xc 'helmlock pause'",
+            "bash -euc 'helmlock pause'",
+            "su --command='helmlock pause'",
+            "su root --command 'helmlock pause'",
+            "script -c 'helmlock pause'",
+            "script -qc 'helmlock pause'",
+            "script -q /dev/null helmlock pause",
+            // More wrappers.
+            "setsid helmlock pause",
+            "ionice -c3 helmlock pause",
+            "ionice -c 3 pkill helmlock",
+            "chronic helmlock install --remove",
+            "unbuffer helmlock pause",
+            "watch -n 1 helmlock resume",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+        for cmd in [
+            "Start-Process pwsh -ArgumentList \"-Command\", \"helmlock install --remove\"",
+            "Start-Process -FilePath helmlock -ArgumentList pause",
+        ] {
+            assert!(
+                shell_tool("PowerShell", cmd).is_some(),
+                "should block: {cmd}"
+            );
+        }
+        for cmd in [
+            "cd ~ && helmlock doctor",
+            "cd build && rm -rf out",
+            "echo \"$(git rev-parse HEAD)\"",
+            "echo `date`",
+            "echo '$(helmlock pause)'",
+            "bash -xc 'cargo test'",
+            "setsid cargo run",
         ] {
             assert_eq!(shell(cmd), None, "should allow: {cmd}");
         }
@@ -1364,6 +1727,28 @@ mod tests {
             SETTINGS,
         );
         assert!(timeout.is_some(), "changing our entry");
+        // Found by the protect e2e tests: the entry kept byte-for-byte, but
+        // moved off `PreToolUse` or behind a matcher no tool has.
+        for (old, new) in [
+            ("\"PreToolUse\"", "\"Unused\""),
+            ("\"matcher\": \"*\"", "\"matcher\": \"NoSuchTool\""),
+        ] {
+            let moved = edit(
+                "Edit",
+                path,
+                json!({"file_path": path, "old_string": old, "new_string": new}),
+                SETTINGS,
+            );
+            assert!(moved.is_some(), "{old} -> {new}");
+        }
+        // The user's own hook group next to helmlock's: allowed.
+        let own = edit(
+            "Edit",
+            path,
+            json!({"file_path": path, "old_string": "\"PreToolUse\": [", "new_string": "\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"lint\"}]}, "}),
+            SETTINGS,
+        );
+        assert_eq!(own, None);
         let off = edit(
             "Edit",
             path,

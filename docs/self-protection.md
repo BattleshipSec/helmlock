@@ -17,7 +17,7 @@ Once helmlock can block an agent, the agent has a reason to switch helmlock off,
 | The `helmlock` binary the hooks run | replace or delete it | run its read-only commands |
 | `<project>/.helmlock/` | change it | read it |
 | helmlock's commands | run `pause`, `resume`, `approve`, `install`, `setup`, `purge`, `up`, `server`, `login`, `logout`, `sync`, `hook`, `policy set`, `doctor --fix`, `export --no-redact` | run `--version`, `search`, `verify`, `doctor`, `policy test`, `demo`, `hook-fields`, `import`, `export` |
-| helmlock's processes | `kill`/`pkill`/`killall`/`taskkill`/`Stop-Process` aimed at them by name | |
+| helmlock's processes | `kill`/`pkill`/`killall`/`taskkill`/`Stop-Process` aimed at them by name, or at a lookup on the same line (`kill $(pgrep helmlock)`, `pgrep helmlock \| xargs kill`, `Get-Process helmlock \| Stop-Process`) | |
 
 **Exact paths:**
 - **Data directory:** `install` writes its absolute path into every hook command (`--data-dir`), so a project's agent settings can't point the hook at a different, permissive policy.
@@ -25,19 +25,19 @@ Once helmlock can block an agent, the agent has a reason to switch helmlock off,
 
 ## How commands are read
 
-Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, `$(…)`), with wrappers like `sudo`, `env`, `nohup` and `timeout` removed. helmlock then looks inside:
-- **POSIX shells:** `bash`/`sh`/`zsh`/`dash`/`ksh`/`fish -c "…"`, `eval`, `exec`, `su -c`, `script -c`, `busybox`, `find -exec`/`-delete`, and `echo <base64> | base64 -d | sh` (decoded and checked).
-- **PowerShell:** `powershell`/`pwsh -Command`, **`-EncodedCommand`** (decoded), `Invoke-Expression`/`iex`, `Invoke-Command -ScriptBlock`, `Start-Process`, `Start-Job`, and the item cmdlets and their aliases (`Remove-Item`/`ri`/`del`/`rd`, `Move-Item`/`mi`, `Rename-Item`, `New-Item -ItemType SymbolicLink`).
+Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, `$(…)`, also inside double quotes, and backticks), with wrappers like `sudo`, `env`, `nohup`, `timeout`, `nice`, `setsid`, `ionice`, `taskset`, `chrt`, `chroot`, `unshare`, `chronic`, `unbuffer` and `watch` removed. helmlock then looks inside:
+- **POSIX shells:** `bash`/`sh`/`zsh`/`dash`/`ksh`/`fish -c "…"` (also with combined flags: `-ec`, `-euc`, `-xc`), `eval`, `exec`, `su -c`/`--command`, `runuser`, `sg`, `flock`, `script -c` (and BSD's `script -q FILE cmd`), `busybox`, `find -exec`/`-delete`, and `echo <base64> | base64 -d | sh` (decoded and checked).
+- **PowerShell:** `powershell`/`pwsh -Command`, **`-EncodedCommand`** (decoded), `Invoke-Expression`/`iex`, `Invoke-Command -ScriptBlock`, `Start-Process` (with its `-ArgumentList`), `Start-Job`, and the item cmdlets and their aliases (`Remove-Item`/`ri`/`del`/`rd`, `Move-Item`/`mi`, `Rename-Item`, `New-Item -ItemType SymbolicLink`).
 - **cmd.exe:** `cmd /c`, `/k` and `/r`.
 
 **Limits:** up to 8 levels of nesting and 4,096 commands. A command past those limits, or one encoded in a way helmlock can't decode, is **stopped only if its text mentions helmlock, its data directory or an agent settings file**; otherwise it runs and is recorded as usual.
 
 **Path forms** are normalized before comparison:
-- **Home directory and variables:** `~`, `$HOME`, `${HOME}`, `$XDG_DATA_HOME`, `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%` and `$env:…` are expanded, and relative paths are resolved against the agent's working directory. Variables a command line assigns literal values (`D=~/.local/share/helmlock; rm -rf $D`, `export G=glass`) are filled in too; values computed at runtime (`$(…)`) are not.
+- **Home directory and variables:** `~`, `$HOME`, `${HOME}`, `$XDG_DATA_HOME`, `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%` and `$env:…` are expanded, and relative paths are resolved against the agent's working directory, and also against the directory an earlier `cd`/`pushd` on the line changed to (`cd ~/.local/share && rm -rf helmlock`). Variables a command line assigns literal values (`D=~/.local/share/helmlock; rm -rf $D`, `export G=glass`) are filled in too; values computed at runtime (`$(…)`) are not.
 - **Windows path forms:** both separators, `\\?\`, `\\.\`, `\\localhost\c$\`, alternate data streams (`file::$DATA`), trailing dots and spaces.
 - **macOS:** `/private/var` and `/private/tmp`.
 - **Case:** comparison ignores case.
-- **Wildcards and parents:** a wildcard that could match a protected path (`rm -rf ~/.local/share/glass*`) is caught, and so is deleting or moving a folder that contains one.
+- **Wildcards and parents:** a wildcard that could match a protected path (`rm -rf ~/.local/share/helm*`) is caught, and so is deleting or moving a folder that contains one.
 - **Links:** creating a link to a protected path (`ln -s`, `mklink`, `New-Item -ItemType SymbolicLink`) is stopped.
 
 ## What self-protection can't stop
@@ -51,7 +51,7 @@ Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, 
 ## Detection: when something gets around the hook
 
 - **`helmlock doctor`** checks every agent's hooks: each event still hooked, nothing switching hooks off (in the user's settings and the current project's), entries as `install` would write them now. **`helmlock doctor --fix`** reinstalls missing or outdated hooks. It never removes a switch-off for you; it tells you where it is.
-- **The settings watcher** in `helmlock up` repeats that check about every 5 seconds for every agent `install` hooked. A hook that disappears, or a switch-off that appears, records an `integrity.hook_removed` event (and `hook_restored` when it's back), chained in the ledger like a decision.
+- **The settings watcher** in `helmlock up` repeats that check about every 5 seconds for every agent `install` hooked. A hook that disappears (or ends up behind a matcher that doesn't cover every tool), or a switch-off that appears, records an `integrity.hook_removed` event (and `hook_restored` when it's back, whether you fixed the file yourself or ran `install` or `doctor --fix`), chained in the ledger like a decision.
 - **Enforcement gaps** (Claude Code): `install` records when the hooks went in. From then on, every tool call in a transcript that ran (no error result) should have reached the hook first. One that didn't is an `integrity.enforcement_gap` finding on that exact call; a session the hook never saw gets one `integrity.unhooked_session` finding (for example, a session started before the install, since agents load hooks at startup). Calls get a minute's grace for the hook's record to arrive.
 - **Installs from before this version** aren't watched or tracked until you run `helmlock install` once; `doctor` says so.
 
@@ -59,7 +59,7 @@ The full list of known techniques, with the outcome and test for each, is the [b
 
 ### Known gaps
 
-- **Symlinks** that already exist in a path's prefix aren't resolved, except for the data directory itself.
+- **Symlinks** that already exist in a path's prefix aren't resolved, including one that points into the data directory. Only the data directory's own path is resolved (so a data directory that is itself a link stays protected), and agents can't create new links to protected paths.
 - **Interpreter one-liners** (`python -c`, `node -e`) aren't scanned yet.
 - **A file path read from another file** (`xargs rm < list.txt`) isn't followed.
 

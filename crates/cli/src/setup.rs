@@ -154,6 +154,18 @@ pub fn apply_with(
 }
 
 /// [`apply`] with every option.
+/// A hook group whose matcher covers every tool (absent, empty, `*` or
+/// `.*`), as `install` writes it. helmlock's hook in a group with a narrower
+/// matcher doesn't run before every tool call, so it doesn't count as
+/// installed (found by the protect e2e tests).
+pub fn group_matches_all(group: &Value) -> bool {
+    matches!(group.get("matcher"), None | Some(Value::Null))
+        || matches!(
+            group.get("matcher").and_then(Value::as_str),
+            Some("" | "*" | ".*")
+        )
+}
+
 pub fn apply_opts(
     settings: &mut Value,
     command: Option<&str>,
@@ -196,6 +208,8 @@ pub fn apply_opts(
         let mut current_kept = false;
         let mut had_ours = false;
         for entry in entries.iter_mut() {
+            // Behind a narrower matcher our hook wouldn't run for every tool.
+            let all = group_matches_all(entry);
             let Some(list) = entry.get_mut("hooks").and_then(Value::as_array_mut) else {
                 continue;
             };
@@ -210,6 +224,7 @@ pub fn apply_opts(
                 // Keep our existing entry only if it is exactly what we'd
                 // write (an old async PreToolUse can't enforce: replace it).
                 let keep = Some(cmd) == command
+                    && all
                     && !current_kept
                     && h.get("async").and_then(Value::as_bool).unwrap_or(false)
                         == is_async_with(event, sync_context)

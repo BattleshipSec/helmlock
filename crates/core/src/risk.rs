@@ -982,7 +982,7 @@ struct Facts {
 
 /// The directory a `cd DIR` / `pushd DIR` changes to, joined to the current
 /// one. `None` when it can't be known (`cd -`, a variable, `cd $(…)`).
-fn cd_target(c: &shell::SimpleCommand, cwd: Option<&str>) -> Option<Option<String>> {
+pub(crate) fn cd_target(c: &shell::SimpleCommand, cwd: Option<&str>) -> Option<Option<String>> {
     let prog = c.words.first()?.to_ascii_lowercase();
     if !matches!(
         prog.as_str(),
@@ -1011,7 +1011,7 @@ fn cd_target(c: &shell::SimpleCommand, cwd: Option<&str>) -> Option<Option<Strin
 }
 
 /// Absolute, home-relative or a variable: not resolved against a `cd`.
-fn is_absolute_like(p: &str) -> bool {
+pub(crate) fn is_absolute_like(p: &str) -> bool {
     let b = p.as_bytes();
     p.starts_with(['/', '\\', '~', '$', '%'])
         || (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic())
