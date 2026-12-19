@@ -244,3 +244,26 @@ pt_pty_detached() {
     rc="$(head -1 "$res")"
     out="$(tail -n +2 "$res")"
 }
+
+# Integrity receipt kinds in the spool, in order, space-separated.
+pt_integrity_kinds() {
+    python3 - "$HELMLOCK_DATA_DIR/spool/helmlock-integrity.jsonl" <<'PY'
+import json, sys
+try:
+    lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except FileNotFoundError:
+    lines = []
+print(" ".join(json.loads(l).get("kind", "") for l in lines if l.strip()))
+PY
+}
+
+# Edit a JSON file in place with a Python expression on `d`.
+pt_json_edit() {
+    python3 - "$1" "$2" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+exec(sys.argv[2])
+json.dump(d, open(p, "w"), indent=2)
+PY
+}
