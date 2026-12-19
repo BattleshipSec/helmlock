@@ -103,8 +103,12 @@ export default async function globalSetup() {
   const isolated = (name: string): NodeJS.ProcessEnv => {
     const home = join(work, name, "home");
     mkdirSync(home, { recursive: true });
+    // `helmlock demo` keeps its data in the temp dir: a private one, so two
+    // runs on one machine don't replace each other's demo data.
+    mkdirSync(join(work, name, "tmp"), { recursive: true });
     return {
       ...process.env,
+      TMPDIR: join(work, name, "tmp"),
       HOME: home,
       USERPROFILE: home,
       HELMLOCK_DATA_DIR: join(work, name, "data"),
