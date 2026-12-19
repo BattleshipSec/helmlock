@@ -2320,10 +2320,10 @@ mod readme_example {
     use super::*;
     use serde_json::json;
 
-    /// The custom-rule example in README.md must work exactly as printed.
+    /// The custom-rule example in docs/rules.md must work exactly as printed.
     #[test]
     fn readme_rules_example_works() -> Result<(), RulesError> {
-        let readme = include_str!("../../../README.md");
+        let readme = include_str!("../../../docs/rules.md");
         let start = readme
             .find("# <data dir>/rules.toml")
             .ok_or_else(|| RulesError("example missing".into()))?;
