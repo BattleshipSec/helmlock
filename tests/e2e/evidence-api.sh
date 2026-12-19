@@ -128,7 +128,7 @@ check 'j["sessions"] == 2 and j["sessions_with_findings"] == 1 and j["since"] > 
 ev_get '/api/v1/overview?days=0'
 check 'j["sessions"] == 2 and j["since"] == 0' "overview all time"
 
-keys /api/v1/verify '["blobs_checked", "blobs_pruned", "checkpoints", "last_checkpoint_at", "ok", "problem", "records", "uncovered"]'
+keys /api/v1/verify '["blobs_checked", "blobs_pruned", "checkpoints", "deletions", "last_checkpoint_at", "ok", "problem", "records", "rows_pruned", "sessions_forgotten", "uncovered"]'
 check 'j["ok"] is True and j["problem"] is None and j["records"] > 0' "verify"
 
 keys /api/v1/inventory '["changes", "servers", "tools"]'
@@ -186,7 +186,7 @@ for path in /api/v1/meta /api/v1/sessions /api/v1/sessions/sess-api-1 /api/v1/se
 done
 for path in / /sessions /risks; do
     out="$(curl -s -D - "$EV_BASE$path")"
-    [[ "$out" == *" 401 "* && "$out" == *"sign-in link"* ]] || fail "page $path without the cookie: ${out:0:200}"
+    [[ "$out" == *" 401 "* && "$out" == *"/auth?t="* ]] || fail "page $path without the cookie: ${out:0:200}"
 done
 
 # --- Sign-in ----------------------------------------------------------------------

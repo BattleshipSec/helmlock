@@ -157,7 +157,15 @@ fn ui_answers_before_history_import_ends_newest_first() -> R {
     let cookie = cookie.split(';').next().ok_or("cookie")?.to_owned();
 
     // The server answers while the import runs, and reports progress.
-    let status = get_json(port, "/api/v1/import-status", &cookie)?;
+    // The background import counts its files right after the server starts.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        let s = get_json(port, "/api/v1/import-status", &cookie)?;
+        if s["files_total"].as_u64().unwrap_or(0) > 0 || Instant::now() > deadline {
+            break s;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert_eq!(status["running"], true, "{status}");
     assert_eq!(status["files_total"], SESSIONS as u64, "{status}");
     assert!(status["files_done"].as_u64().ok_or("done")? < SESSIONS as u64);
