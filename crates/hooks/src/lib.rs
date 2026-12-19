@@ -758,13 +758,12 @@ pub fn run_limited(
     }
     // Cursor and Gemini CLI take no context before the tool, so a pre-tool
     // rule's guidance goes with the tool's result (DECISIONS #139).
-    let carried = if action.phase == Phase::Post
-        && matches!(agent, AgentKind::Cursor | AgentKind::Gemini)
-    {
-        pre_guidance(&policy.rules, &action)
-    } else {
-        None
-    };
+    let carried =
+        if action.phase == Phase::Post && matches!(agent, AgentKind::Cursor | AgentKind::Gemini) {
+            pre_guidance(&policy.rules, &action)
+        } else {
+            None
+        };
     let e = &action.event;
     // Fast path: nothing above observe could apply, and nothing to report.
     if policy
