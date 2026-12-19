@@ -223,6 +223,37 @@ impl From<RoleArg> for Role {
     }
 }
 
+impl ServerCmd {
+    /// The organization a command works on, if any.
+    fn org(&self) -> Option<&str> {
+        match self {
+            Self::AddMember { org, .. }
+            | Self::AddProject { org, .. }
+            | Self::AddProjectMember { org, .. }
+            | Self::SetRetention { org, .. }
+            | Self::AddDestination { org, .. }
+            | Self::ListDestinations { org }
+            | Self::RemoveDestination { org, .. }
+            | Self::AccessLog { org, .. } => Some(org),
+            Self::Policy { cmd } => match cmd {
+                PolicyCmd::Push { org, .. } | PolicyCmd::Show { org } | PolicyCmd::Key { org } => {
+                    Some(org)
+                }
+            },
+            Self::Exemptions { cmd } => match cmd {
+                ExemptionsCmd::List { org }
+                | ExemptionsCmd::Grant { org, .. }
+                | ExemptionsCmd::Deny { org, .. } => Some(org),
+            },
+            Self::InitKey { .. }
+            | Self::Run { .. }
+            | Self::AddUser { .. }
+            | Self::AddOrg { .. }
+            | Self::ApplyRetention => None,
+        }
+    }
+}
+
 fn database_url() -> anyhow::Result<String> {
     match product::env_var("HELMLOCK_DATABASE_URL") {
         Some(u) if !u.trim().is_empty() => Ok(u),
@@ -287,6 +318,13 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
     let ctl = Control::open(&url)
         .context("opening the team database")?
         .with_master_key(master_key()?);
+    // A mistyped organization is named as such, rather than listing
+    // nothing or failing deep inside with an unclear error.
+    if let Some(org) = cmd.org()
+        && ctl.org_cipher(org)?.is_none()
+    {
+        bail!("no organization {org}");
+    }
     match cmd {
         ServerCmd::InitKey { .. } => {}
         ServerCmd::Run {

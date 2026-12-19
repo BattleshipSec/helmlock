@@ -80,7 +80,12 @@ pub const PG_SCHEMA_VERSION: i64 = 1;
 
 impl From<postgres::Error> for Error {
     fn from(e: postgres::Error) -> Self {
-        Error::Db(format!("postgres: {e}"))
+        // `db error` alone says nothing; add the server's message (never its
+        // detail, which can quote values).
+        match e.as_db_error() {
+            Some(db) => Error::Db(format!("postgres: {}", db.message())),
+            None => Error::Db(format!("postgres: {e}")),
+        }
     }
 }
 
