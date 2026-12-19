@@ -125,6 +125,7 @@ The team server (`docs/team-server.md`) serves the same read endpoints. Each req
   - `POST`s must be `Content-Type: application/json` with an `Origin` equal to the server's public URL, otherwise `403`.
   - Any request with a different `Origin`, or with `Sec-Fetch-Site: cross-site`, gets `403`.
   - The security headers are the same as in local mode.
+  - A body that isn't valid JSON gets `400`, and JSON missing a required field `422`, both with a plain-text explanation; the `400 {error}` answers below are for values the server checks itself.
 - **Logging:** every read and export is recorded in the organization's access log.
 
 ### Device login (`helmlock login`, RFC 8628)
