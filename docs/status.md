@@ -41,6 +41,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C8b part 2 is done** (DECISIONS #154): `crates/cli/src/managed.rs`, `crates/store/src/managed.rs`, `docs/managed-install.md`, `docs/mdm/`.
   - **C10 is done** (DECISIONS #155): `docs/phase-c-dod.md`.
   - **Detection v2 is planned** (DECISIONS #175, `docs/plan-detection-v2.md`). D0 (MITRE ATLAS), D1 (the secrets engine: 92 kinds, DECISIONS #176) D2 (classes and origin on events, DECISIONS #177) D3 (36 new rules, DECISIONS #178) D4 (lethal trifecta, poisoning, runaway limits, PII, DECISIONS #179) D5 (`helmlock skills`, DECISIONS #180) and D6 (every rule measured, Sigma 0.2.0, DECISIONS #181) are done: detection v2 is complete.
+  - **Pre-launch polish is done** (DECISIONS #186): "followed the injection" (`crates/core/src/follow.rs`, `followed_injection`, `injection.followed`, corpus `crates/core/tests/corpus/followed-injection.toml`), the closest secret sighting in the chain (`secrets::chain_sightings`), one findings card per event, hidden control tags (`web/src/lib/controlTags.ts`) and the exit-code tooltip.
   - **Next:** whatever the maintainer reports from the open checks in `docs/phase-c-dod.md` → "Still open". Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**

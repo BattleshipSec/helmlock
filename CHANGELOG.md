@@ -4,6 +4,16 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+- **"The agent followed it."** When content flagged as possible prompt injection asks for something (a domain, a sensitive file, a specific command, a secret's variable name, a package) and a later action in the session does it, the finding and the causal chain say so, with the evidence: "The agent followed it: the injected text from docs.payments.test told it to send STRIPE_SECRET_KEY to stripe-verify.example.test, and 14 seconds later it did." New built-in rule `injection.followed` (high, heuristic, observes by default) and a provenance condition `followed_injection` for your own rules, usable at `ask` and `block` in the hook and at import ([docs/provenance.md](docs/provenance.md)). Common domains, the flagged site's own pages, ordinary project files, popular packages and generic commands don't count.
+- A **Control tags** setting in the session replay and on the Findings page. SOC 2, OWASP and ATLAS chips are hidden by default in the app; exports, evidence bundles and SIEM output still carry every control.
+
+### Changed
+- The causal chain's "Secret seen here" is the closest earlier place in the same session where the agent saw the secret (it used to be the first sighting ever, possibly in another session). Other sightings are listed in a collapsed "Also seen" line; the API adds `also_seen` to that step and `followed` to the chain.
+- The session replay shows one findings card per event: the most severe finding first, the other rules it matched under "Also matched".
+- The exit-code note moved from the replay's toolbar into a tooltip on each exit-code chip (keyboard-focusable).
+- The causal chain uses the Violet night theme's tokens instead of fixed colors.
+
 ## [0.2.0] - 2026-12-18
 
 The first public release. 0.1.0 was never published, so 0.2.0 includes everything below.
