@@ -29,6 +29,27 @@ impl OtherAgents {
         }
     }
 
+    /// Start reading agents that have appeared since [`detect`](Self::detect)
+    /// (installed or first used while `helmlock up` runs). Returns their
+    /// names. Cheap: a few `stat` calls.
+    pub fn adopt_new(&mut self) -> Vec<&'static str> {
+        let now = Self::detect();
+        let mut v = Vec::new();
+        if self.codex.is_none() && now.codex.is_some() {
+            self.codex = now.codex;
+            v.push("Codex CLI");
+        }
+        if self.gemini.is_none() && now.gemini.is_some() {
+            self.gemini = now.gemini;
+            v.push("Gemini CLI");
+        }
+        if self.cursor.is_none() && now.cursor.is_some() {
+            self.cursor = now.cursor;
+            v.push("Cursor");
+        }
+        v
+    }
+
     /// None (for `import --path`, which reads one Claude Code location).
     pub fn none() -> Self {
         Self {

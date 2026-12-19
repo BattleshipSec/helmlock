@@ -1498,6 +1498,12 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
                 Err(e) => tracing::warn!(error = %e, "enforcement-gap check failed"),
             }
         }
+        // An agent first used after start: read it too. Its directory isn't
+        // watched for notifications, so it's picked up by the fallback poll.
+        let adopted = others.adopt_new();
+        if !adopted.is_empty() {
+            println!("Also recording: {}.", adopted.join(", "));
+        }
         let mut writer = IngestWriter::new(&mut store);
         // The spool first: hooks arrive before the transcript catches up.
         let result = spool.poll(&mut writer).and_then(|mut s| {
