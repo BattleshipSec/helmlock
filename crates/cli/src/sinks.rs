@@ -13,7 +13,8 @@
 //!   is quarantined.
 //! - **Bounded backlog:** past `max_backlog` events or `max_age_days`, the
 //!   oldest are dropped and an `integrity.sink_backlog_dropped` event says
-//!   how many.
+//!   how many. Rows aren't stored in time order, so the age limit is
+//!   checked per event: a recent event stored before an old one is kept.
 //! - **Never on the hook path:** the hook doesn't read `sinks.toml`. `helmlock
 //!   up` runs the dispatcher in its own thread; `helmlock sinks flush`
 //!   runs it once.
@@ -49,6 +50,24 @@ pub enum SinkKind {
     Datadog,
     Sentinel,
     Syslog,
+}
+
+impl SinkKind {
+    /// The name used in `sinks.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SinkKind::OcsfFile => "ocsf_file",
+            SinkKind::OcsfHttp => "ocsf_http",
+            SinkKind::S3 => "s3",
+            SinkKind::Otlp => "otlp",
+            SinkKind::Webhook => "webhook",
+            SinkKind::SplunkHec => "splunk_hec",
+            SinkKind::Elastic => "elastic",
+            SinkKind::Datadog => "datadog",
+            SinkKind::Sentinel => "sentinel",
+            SinkKind::Syslog => "syslog",
+        }
+    }
 }
 
 fn default_events() -> Vec<EventType> {
@@ -191,8 +210,18 @@ pub fn config_path(root: &Path) -> PathBuf {
 }
 
 fn state_path(root: &Path, id: &str) -> PathBuf {
-    let safe: String = id
-        .chars()
+    root.join("sinks")
+        .join(format!("{}.state.json", safe_id(id)))
+}
+
+/// `sinks/<id>.quarantine.ndjson`: events the destination refused.
+pub fn quarantine_path(root: &Path, id: &str) -> PathBuf {
+    root.join("sinks")
+        .join(format!("{}.quarantine.ndjson", safe_id(id)))
+}
+
+fn safe_id(id: &str) -> String {
+    id.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
                 c
@@ -200,8 +229,7 @@ fn state_path(root: &Path, id: &str) -> PathBuf {
                 '_'
             }
         })
-        .collect();
-    root.join("sinks").join(format!("{safe}.state.json"))
+        .collect()
 }
 
 /// The configured sinks (none when there's no `sinks.toml`).
@@ -226,8 +254,9 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
     let need = |v: &Option<String>, what: &str| -> Result<(), String> {
         if v.as_deref().is_none_or(str::is_empty) {
             Err(format!(
-                "sink {}: `{what}` is required for {:?}",
-                s.id, s.kind
+                "sink {}: `{what}` is required for {}",
+                s.id,
+                s.kind.as_str()
             ))
         } else {
             Ok(())
@@ -260,6 +289,13 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
             need(&s.bucket, "bucket")?;
             need(&s.access_key_env, "access_key_env")?;
             need(&s.secret_key_env, "secret_key_env")?;
+            // The archive's events and signed requests go there: the same
+            // https-only, public-only rule as every other URL.
+            helmlock_server::alerts::check_url(
+                s.endpoint.as_deref().unwrap_or(""),
+                s.allow_private,
+            )
+            .map_err(|e| format!("sink {} (endpoint): {e}", s.id))?;
         }
         SinkKind::Sentinel => {
             need(&s.url, "url")?;
@@ -268,6 +304,12 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
             need(&s.client_secret_env, "client_secret_env")?;
             if s.token_url.is_none() {
                 need(&s.tenant_id, "tenant_id")?;
+            }
+            // The token endpoint receives the client secret: the same
+            // https-only rule as `url`.
+            if let Some(t) = &s.token_url {
+                helmlock_server::alerts::check_url(t, s.allow_private)
+                    .map_err(|e| format!("sink {} (token_url): {e}", s.id))?;
             }
             helmlock_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
                 .map_err(|e| format!("sink {}: {e}", s.id))?;
@@ -731,12 +773,41 @@ fn write_s3(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> Outcome {
 
 // ---- the dispatcher ------------------------------------------------------------
 
-/// Split into batches of at most [`BATCH_BYTES`] (by canonical size).
-fn batches(events: Vec<(i64, SecurityEvent)>) -> Vec<Vec<(i64, SecurityEvent)>> {
+/// How many bytes one event adds to a request in this sink's own format.
+/// Encoding it alone includes the request's wrapper (an array, OTLP's
+/// resource), so the sum over a batch is never less than the real body.
+fn wire_size(s: &SinkConfig, e: &SecurityEvent) -> usize {
+    let one = std::slice::from_ref(e);
+    match s.kind {
+        SinkKind::OcsfFile | SinkKind::OcsfHttp => {
+            siem::ocsf(e, s.ocsf_version).to_string().len() + 1
+        }
+        SinkKind::S3 if s.format.as_deref() != Some("canonical") => {
+            siem::ocsf(e, s.ocsf_version).to_string().len() + 1
+        }
+        SinkKind::Otlp => siem::otlp_logs(one).len(),
+        SinkKind::SplunkHec => siem::splunk_hec(one, s.index.as_deref()).len(),
+        SinkKind::Elastic => {
+            siem::elastic_bulk(one, s.namespace.as_deref().unwrap_or("default")).len()
+        }
+        SinkKind::Datadog => {
+            siem::datadog(one, s.service.as_deref().unwrap_or("helmlock"), now_ms()).len()
+        }
+        SinkKind::Sentinel => siem::asim(e).to_string().len() + 1,
+        // One message per event (webhook, syslog), or the canonical lines.
+        SinkKind::Webhook | SinkKind::Syslog | SinkKind::S3 => {
+            serde_json::to_string(e).map(|s| s.len() + 1).unwrap_or(0)
+        }
+    }
+}
+
+/// Split into batches of at most [`BATCH_BYTES`], measured in the sink's
+/// own wire format (OCSF is about twice the canonical event's size).
+fn batches(s: &SinkConfig, events: Vec<(i64, SecurityEvent)>) -> Vec<Vec<(i64, SecurityEvent)>> {
     let mut out: Vec<Vec<(i64, SecurityEvent)>> = Vec::new();
     let mut size = 0;
     for (rowid, e) in events {
-        let n = serde_json::to_string(&e).map(|s| s.len()).unwrap_or(0);
+        let n = wire_size(s, &e);
         if out.is_empty() || size + n > BATCH_BYTES {
             out.push(Vec::new());
             size = 0;
@@ -750,7 +821,12 @@ fn batches(events: Vec<(i64, SecurityEvent)>) -> Vec<Vec<(i64, SecurityEvent)>> 
 }
 
 fn quarantine(root: &Path, id: &str, e: &SecurityEvent, why: &str) {
-    let path = state_path(root, id).with_extension("quarantine.ndjson");
+    // The first refused event can come before the sink's state was ever
+    // saved: create the directory, or the event would be counted but lost.
+    let path = quarantine_path(root, id);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -807,7 +883,12 @@ fn bound_backlog(store: &Store, s: &SinkConfig, ty: EventType, cursor: &mut i64,
     let mut dropped = 0;
     if let Some(oldest) = oldest
         && now.saturating_sub(oldest) > max_age.saturating_mul(86_400_000)
-        && let Ok(to) = helmlock_store::siem::rowid_before(conn, ty, now - max_age * 86_400_000)
+        && let Ok(to) = helmlock_store::siem::old_prefix_end(
+            conn,
+            ty,
+            *cursor,
+            now.saturating_sub(max_age.saturating_mul(86_400_000)),
+        )
         && to > *cursor
     {
         let left = helmlock_store::siem::backlog(conn, ty, to)
@@ -824,6 +905,38 @@ fn bound_backlog(store: &Store, s: &SinkConfig, ty: EventType, cursor: &mut i64,
         *cursor = to;
     }
     dropped
+}
+
+/// Count and record events dropped by the backlog bounds.
+fn note_dropped(
+    root: &Path,
+    s: &SinkConfig,
+    ty: EventType,
+    dropped: i64,
+    now: i64,
+    st: &mut SinkState,
+    report: &mut Vec<String>,
+) {
+    if dropped <= 0 {
+        return;
+    }
+    st.dropped += dropped as u64;
+    let _ = helmlock_hooks::record_integrity(
+        root,
+        "sink_backlog_dropped",
+        None,
+        format!(
+            "sink {}: dropped the oldest {dropped} {} events (backlog bound)",
+            s.id,
+            ty.as_str()
+        ),
+        now,
+    );
+    report.push(format!(
+        "sink {}: dropped {dropped} old {} events",
+        s.id,
+        ty.as_str()
+    ));
 }
 
 /// One dispatcher pass over every sink. Returns a line per notable change.
@@ -861,28 +974,10 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
         }
         let min = siem::severity_rank(&s.min_severity);
         let mut stopped: Option<Outcome> = None;
+        let cut = now.saturating_sub(s.max_age_days.unwrap_or(7).saturating_mul(86_400_000));
         'types: for ty in &s.events {
             let mut cursor = st.cursors.get(ty).copied().unwrap_or(0);
-            let dropped = bound_backlog(&store, s, *ty, &mut cursor, now);
-            if dropped > 0 {
-                st.dropped += dropped as u64;
-                let _ = helmlock_hooks::record_integrity(
-                    root,
-                    "sink_backlog_dropped",
-                    None,
-                    format!(
-                        "sink {}: dropped the oldest {dropped} {} events (backlog bound)",
-                        s.id,
-                        ty.as_str()
-                    ),
-                    now,
-                );
-                report.push(format!(
-                    "sink {}: dropped {dropped} old {} events",
-                    s.id,
-                    ty.as_str()
-                ));
-            }
+            let mut dropped = bound_backlog(&store, s, *ty, &mut cursor, now);
             loop {
                 let Ok(page) = helmlock_store::siem::fetch(conn, *ty, cursor, PAGE) else {
                     break;
@@ -891,11 +986,13 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
                     break;
                 }
                 let last = page.last().map(|(r, _)| *r).unwrap_or(cursor);
-                let wanted: Vec<(i64, SecurityEvent)> = page
+                // Past the age limit, wherever it's stored: rows aren't in
+                // time order, so the bound above only skips the old prefix.
+                let (old, wanted): (Vec<_>, Vec<_>) = page
                     .into_iter()
                     .filter(|(_, e)| siem::severity_rank(&e.severity) >= min)
-                    .collect();
-                for batch in batches(wanted) {
+                    .partition(|(_, e)| e.time <= cut);
+                for batch in batches(s, wanted) {
                     let (upto, outcome) = send_batch(root, s, &mut st, &batch, env);
                     if let Some(u) = upto {
                         cursor = cursor.max(u);
@@ -903,13 +1000,17 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
                     if let Some(o) = outcome {
                         stopped = Some(o);
                         st.cursors.insert(*ty, cursor);
+                        dropped += old.iter().filter(|(r, _)| *r <= cursor).count() as i64;
+                        note_dropped(root, s, *ty, dropped, now, &mut st, &mut report);
                         break 'types;
                     }
                 }
+                dropped += old.len() as i64;
                 cursor = cursor.max(last);
                 st.cursors.insert(*ty, cursor);
             }
             st.cursors.insert(*ty, cursor);
+            note_dropped(root, s, *ty, dropped, now, &mut st, &mut report);
         }
         match stopped {
             None => {
@@ -996,9 +1097,9 @@ pub fn run(cmd: SinksCmd) -> anyhow::Result<ExitCode> {
                     _ => "ok".into(),
                 };
                 println!(
-                    "{}  {:?}  events: {}  sent {}, quarantined {}, dropped {}  [{state}]",
+                    "{}  {}  events: {}  sent {}, quarantined {}, dropped {}  [{state}]",
                     s.id,
-                    s.kind,
+                    s.kind.as_str(),
                     s.events
                         .iter()
                         .map(|e| e.as_str())
@@ -1392,6 +1493,11 @@ mod tests {
         run_once(d.path(), NOW);
         let st = load_state(d.path(), "q");
         assert_eq!((st.quarantined, st.sent), (1, 2), "{st:?}");
+        let held = std::fs::read_to_string(quarantine_path(d.path(), "q")).unwrap_or_default();
+        assert!(
+            held.lines().count() == 1 && held.contains("rm -rf"),
+            "the quarantined event is kept: {held:?}"
+        );
         assert!(
             got.lock()
                 .expect("lock")
@@ -1417,6 +1523,156 @@ mod tests {
             text.to_lowercase().contains("block"),
             "blocked actions arrive"
         );
+    }
+
+    /// Rows aren't stored in time order (importing older history appends
+    /// it): the age bound drops the old rows wherever they are, and never a
+    /// recent one.
+    #[test]
+    fn the_age_bound_never_drops_a_recent_event() {
+        let day = 86_400_000;
+        for (ages, sent, dropped) in [
+            ([0, 30, 0], 2, 1), // new, old, new: only the old one is dropped
+            ([30, 30, 0], 1, 2),
+            ([30, 30, 30], 0, 3),
+        ] {
+            let d = data();
+            {
+                let store =
+                    Store::open_data_dir(&DataDir::at(d.path().to_path_buf())).expect("store");
+                for (rowid, age) in (1..).zip(ages) {
+                    store
+                        .conn()
+                        .execute(
+                            "UPDATE decisions SET ts = ?1 WHERE rowid = ?2",
+                            rusqlite::params![NOW - age * day, rowid],
+                        )
+                        .expect("update");
+                }
+            }
+            let (url, got) = receiver(|_| (200, None));
+            write_sinks(
+                d.path(),
+                &format!(
+                    "[[sink]]\nid = \"b\"\nkind = \"ocsf_http\"\nurl = \"{url}\"\nallow_private = true\nevents = [\"decision\"]\n"
+                ),
+            );
+            run_once(d.path(), NOW);
+            let st = load_state(d.path(), "b");
+            assert_eq!((st.sent, st.dropped), (sent, dropped), "{ages:?}: {st:?}");
+            let bodies: String = got
+                .lock()
+                .expect("lock")
+                .iter()
+                .map(|g| g.body.clone())
+                .collect();
+            assert_eq!(bodies.lines().count() as u64, sent);
+        }
+    }
+
+    /// `action` events are tool calls only: prompts, results and messages
+    /// in the same table neither count toward `max_backlog` nor shift what
+    /// it keeps.
+    #[test]
+    fn the_action_backlog_counts_only_actions() {
+        let d = data();
+        {
+            let store = Store::open_data_dir(&DataDir::at(d.path().to_path_buf())).expect("store");
+            // Copies of a stored row, as prompts.
+            for i in 0..10 {
+                store
+                    .conn()
+                    .execute_batch(&format!(
+                        "CREATE TEMP TABLE x AS SELECT * FROM events LIMIT 1;
+                         UPDATE x SET id = 'prompt-{i}', dedupe_key = 'prompt-{i}', seq = {}, kind = 'user_prompt';
+                         INSERT INTO events SELECT * FROM x; DROP TABLE x;",
+                        100 + i
+                    ))
+                    .expect("insert");
+            }
+            let conn = store.conn();
+            let actions = helmlock_store::siem::fetch(conn, EventType::Action, 0, 1000)
+                .expect("fetch")
+                .len() as i64;
+            assert!(actions >= 3, "{actions}");
+            let (count, _) =
+                helmlock_store::siem::backlog(conn, EventType::Action, 0).expect("backlog");
+            assert_eq!(count, actions);
+        }
+        let (url, got) = receiver(|_| (200, None));
+        write_sinks(
+            d.path(),
+            &format!(
+                "[[sink]]\nid = \"a\"\nkind = \"ocsf_http\"\nurl = \"{url}\"\nallow_private = true\nevents = [\"action\"]\nmin_severity = \"info\"\nmax_backlog = 2\n"
+            ),
+        );
+        run_once(d.path(), NOW);
+        let st = load_state(d.path(), "a");
+        assert_eq!(st.sent, 2, "{st:?}");
+        let bodies: String = got
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|g| g.body.clone())
+            .collect();
+        assert_eq!(bodies.lines().count(), 2);
+    }
+
+    /// Batches stay within 1 MB as sent, not as canonical events: OCSF is
+    /// about twice the size.
+    #[test]
+    fn batches_are_measured_in_the_wire_format() {
+        let cfg = |kind: &str| -> SinkConfig {
+            toml::from_str::<SinksFile>(&format!(
+                "[[sink]]\nid = \"x\"\nkind = \"{kind}\"\nurl = \"http://127.0.0.1:9/\"\npath = \"/tmp/x\"\n"
+            ))
+            .expect("config")
+            .sink
+            .remove(0)
+        };
+        let e = |i: i64| {
+            let mut e = synthetic();
+            e.id = format!("gbt_{i}");
+            e.why = "w".repeat(2_000);
+            (i, e)
+        };
+        for kind in ["ocsf_http", "otlp", "splunk_hec", "elastic", "datadog"] {
+            let s = cfg(kind);
+            let all: Vec<_> = (0..2_000).map(e).collect();
+            let bs = batches(&s, all);
+            assert!(bs.len() > 1, "{kind}");
+            for b in bs {
+                let events: Vec<SecurityEvent> = b.into_iter().map(|(_, e)| e).collect();
+                let size = match kind {
+                    "ocsf_http" => ocsf_ndjson(&s, &events).len(),
+                    "otlp" => siem::otlp_logs(&events).len(),
+                    "splunk_hec" => siem::splunk_hec(&events, None).len(),
+                    "elastic" => siem::elastic_bulk(&events, "default").len(),
+                    _ => siem::datadog(&events, "helmlock", NOW).len(),
+                };
+                assert!(size <= BATCH_BYTES, "{kind}: {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_s3_endpoint_follows_the_url_rules() {
+        let d = tempfile::tempdir().expect("tmp");
+        for (endpoint, private, ok) in [
+            ("http://1.1.1.1", false, false),
+            ("https://127.0.0.1:9000", false, false),
+            ("https://10.0.0.5", false, false),
+            ("http://127.0.0.1:9000", true, true),
+            ("https://1.1.1.1", false, true),
+        ] {
+            write_sinks(
+                d.path(),
+                &format!(
+                    "[[sink]]\nid = \"s\"\nkind = \"s3\"\nendpoint = \"{endpoint}\"\nbucket = \"b\"\naccess_key_env = \"K\"\nsecret_key_env = \"S\"\nallow_private = {private}\n"
+                ),
+            );
+            assert_eq!(load_config(d.path()).is_ok(), ok, "{endpoint} {private}");
+        }
     }
 
     #[test]

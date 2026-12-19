@@ -684,8 +684,7 @@ pub fn elastic_bulk(events: &[SecurityEvent], namespace: &str) -> String {
 pub const DATADOG_MAX_AGE_MS: i64 = 18 * 3_600_000;
 
 /// Datadog logs intake v2: a JSON array. Events older than 18 hours are
-/// sent with `now` as their time and the real time in
-/// `helmlock.original_time`.
+/// sent with `now` as their time and the real time in `original_time`.
 pub fn datadog(events: &[SecurityEvent], service: &str, now: i64) -> String {
     let logs: Vec<Value> = events
         .iter()
