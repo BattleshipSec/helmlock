@@ -1,11 +1,5 @@
 <p align="center">
-  <a href="https://helmlock.dev">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/BattleshipSec/helmlock/main/docs/assets/brand/helmlock-lockup-2000-transparent.png">
-      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/BattleshipSec/helmlock/main/docs/assets/brand/helmlock-lockup-light.svg">
-      <img src="https://raw.githubusercontent.com/BattleshipSec/helmlock/main/docs/assets/brand/helmlock-lockup-light.svg" alt="helmlock" width="280">
-    </picture>
-  </a>
+  <a href="https://helmlock.dev"><img src="docs/assets/brand/helmlock-lockup-night.png" alt="helmlock" width="420"></a>
 </p>
 
 <p align="center">
