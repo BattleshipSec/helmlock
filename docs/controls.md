@@ -5,7 +5,7 @@
 Every risk rule lists the controls its findings are evidence for, as `FRAMEWORK:ID` references (`controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]`). The catalog of known frameworks and ids is [`crates/core/rules/controls.toml`](../crates/core/rules/controls.toml). The mapping of rules to controls is in [`crates/core/rules/default.toml`](../crates/core/rules/default.toml).
 
 Where you see them:
-- **The UI:** tags on every risk finding, and the Risks page's **By control** view (filter by framework or control, with the disclaimer above).
+- **The UI:** tags on every risk finding (hidden by default; switch on **Control tags** in the session replay or on the Findings page, remembered in this browser), and the Risks page's **By control** view (filter by framework or control, with the disclaimer above).
 - **The API:** `GET /api/v1/controls`, `GET /api/v1/risks?control=SOC2:CC8.1` (or a whole framework, `control=SOC2`).
 - **Search:** `control:OWASP-ASI:ASI03`.
 - **Exports:** the controls appear in all export formats.

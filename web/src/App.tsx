@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
 
 import { AppSidebar } from "@/components/AppSidebar";
@@ -13,6 +13,7 @@ import { useLiveUpdates } from "@/lib/live";
 import { makeQueryClient } from "@/lib/queryClient";
 import { matchPath, replace, usePathname, useSearchParams } from "@/lib/router";
 import { applyTheme, initialTheme, type Theme } from "@/lib/theme";
+import { ControlTagsContext, initialShowControlTags, saveShowControlTags } from "@/lib/controlTags";
 import { FilesPage } from "@/pages/FilesPage";
 import { FindingsPage } from "@/pages/FindingsPage";
 import { SearchPage } from "@/pages/SearchPage";
@@ -122,6 +123,17 @@ function Shell({ client, team }: { client: QueryClient; team: TeamMe | null }) {
   }, []);
   const toggleTheme = useCallback(() => changeTheme(theme === "dark" ? "light" : "dark"), [changeTheme, theme]);
   const closePalette = useCallback(() => setPalette(false), []);
+  const [showControls, setShowControls] = useState(initialShowControlTags);
+  const controlTags = useMemo(
+    () => ({
+      show: showControls,
+      setShow: (v: boolean) => {
+        saveShowControlTags(v);
+        setShowControls(v);
+      },
+    }),
+    [showControls],
+  );
   // Requests waiting for an answer: badged in the sidebar, counted in the
   // tab title, and announced on every page but Approvals (local mode).
   const pending = usePendingApprovals(!team);
@@ -153,7 +165,9 @@ function Shell({ client, team }: { client: QueryClient; team: TeamMe | null }) {
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {path !== "/approvals" ? <ApprovalBanner pending={pending} /> : null}
-        <Routes team={team} />
+        <ControlTagsContext.Provider value={controlTags}>
+          <Routes team={team} />
+        </ControlTagsContext.Provider>
       </main>
       {palette ? <CommandPalette onClose={closePalette} onToggleTheme={toggleTheme} team={team} /> : null}
     </div>

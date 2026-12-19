@@ -225,12 +225,61 @@ describe("Risk findings", () => {
     const findings = within(feed).getAllByRole("list", { name: "Risk findings" });
     expect(findings).toHaveLength(2);
     expect(within(feed).getByText("CI configuration changed")).toBeInTheDocument();
+    // Control tags are hidden by default; the setting shows them and is remembered.
+    expect(within(feed).queryByText("OWASP ASI04")).toBeNull();
+    await userEvent.click(screen.getByRole("switch", { name: "Control tags" }));
     expect(within(feed).getByText("OWASP ASI04")).toBeInTheDocument();
     expect(within(feed).getByText("SOC 2 CC6.8")).toBeInTheDocument();
+    expect(localStorage.getItem("helmlock.showControlTags")).toBe("1");
     expect(within(feed).getAllByRole("link", { name: /Trace it back/ })[0]).toHaveAttribute("href", expect.stringMatching(/^\/chain\//));
     expect(within(feed).getByText("heuristic")).toBeInTheDocument();
     // Evidence is shown as text, never as markup.
     expect(feed.querySelector("img")).toBeNull();
+  });
+
+  it("group all findings on an event into one card, most severe first", async () => {
+    localStorage.setItem("helmlock.timeline-order", "oldest");
+    const events = sampleEvents().map((e) =>
+      e.id === "ed"
+        ? {
+            ...e,
+            risks: [
+              { rule_id: "x.medium", severity: "medium" as const, title: "Medium rule", explanation: "Medium why.", heuristic: false },
+              ...(e.risks ?? []),
+              { rule_id: "x.low", severity: "low" as const, title: "Low rule", explanation: "Low why.", heuristic: false },
+            ],
+          }
+        : e,
+    );
+    mockApi({
+      "/api/v1/sessions/s1/events": { events, total: events.length, next_offset: null },
+      "/api/v1/sessions/s1": session({ risk_max: "high" }),
+    });
+    act(() => navigate("/sessions/s1"));
+    renderApp();
+    const feed = await screen.findByRole("feed", { name: /session timeline/i });
+    const card = within(feed)
+      .getAllByRole("list", { name: "Risk findings" })
+      .find((l) => l.textContent?.includes("CI configuration changed"));
+    if (!card) throw new Error("no card for the edit");
+    // The high finding leads, with its explanation; the others are collapsed.
+    expect(card.textContent?.indexOf("CI configuration changed")).toBeLessThan(card.textContent?.indexOf("Medium rule") ?? 0);
+    expect(within(card).getByText(/CI runs with secrets/)).toBeInTheDocument();
+    expect(within(card).queryByText("Medium why.")).toBeNull();
+    const more = within(card).getByRole("button", { name: /Also matched/ });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
+    const also = within(card).getByRole("list", { name: "Also matched" });
+    expect(within(also).getByText("Medium why.")).toBeInTheDocument();
+    expect(within(also).getByText("Low why.")).toBeInTheDocument();
+
+    // The exit code explains itself in a tooltip on its chip (keyboard too).
+    const chip = within(feed).getByText("exit 101").closest("[tabindex]");
+    if (!(chip instanceof HTMLElement)) throw new Error("exit chip isn't focusable");
+    const tip = document.getElementById(chip.getAttribute("aria-describedby") ?? "");
+    expect(tip).toHaveAttribute("role", "tooltip");
+    expect(tip).toHaveTextContent(/don't record exit codes/);
+    expect(screen.queryByText(/Exit codes are best-effort/)).toBeNull();
   });
 });
 
