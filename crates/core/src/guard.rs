@@ -318,12 +318,71 @@ fn inner_code(c: &SimpleCommand) -> Option<(String, Flavor)> {
         let rest = &w[i + 1..];
         (!rest.is_empty()).then(|| rest.join(" "))
     };
+    // `-c`, and any cluster of short flags with a `c` in it (`-ec`, `-xc`,
+    // `-euc`, `-qc`): the next word is code.
+    let after_c = || -> Option<String> {
+        let i = w.iter().skip(1).position(|x| {
+            x == "--command"
+                || (x.len() > 1
+                    && x.starts_with('-')
+                    && !x.starts_with("--")
+                    && x[1..].chars().all(|c| c.is_ascii_alphabetic())
+                    && x[1..].contains('c'))
+        })? + 1;
+        let rest = &w[i + 1..];
+        (!rest.is_empty()).then(|| rest.join(" "))
+    };
+    // The words after the options (some taking a value) and `skip`
+    // positional arguments: `flock FILE cmd`, `sg GROUP cmd`.
+    let after_args = |value_opts: &[&str], mut skip: usize| -> Option<String> {
+        let mut i = 1;
+        while let Some(x) = w.get(i) {
+            if x == "--" {
+                i += 1;
+                break;
+            } else if x.starts_with('-') {
+                i += if value_opts.contains(&x.as_str()) {
+                    2
+                } else {
+                    1
+                };
+            } else if skip > 0 {
+                skip -= 1;
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        let rest = w.get(i..)?;
+        (!rest.is_empty()).then(|| rest.join(" "))
+    };
     match prog {
         "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish" | "ash" | "busybox" => {
-            arg_after(&["-c", "-lc", "-ic", "-cl", "-ci"]).map(|s| (s, Flavor::Posix))
+            after_c().map(|s| (s, Flavor::Posix))
         }
-        "su" => arg_after(&["-c"]).map(|s| (s, Flavor::Posix)),
-        "eval" | "exec" | "command" | "builtin" | "script" => {
+        "su" => after_c().map(|s| (s, Flavor::Posix)),
+        // `runuser -u USER -- cmd` or `runuser -l USER -c cmd`.
+        "runuser" => after_c()
+            .or_else(|| {
+                w.iter()
+                    .any(|x| x == "-u" || x == "--user")
+                    .then(|| after_args(&["-u", "--user", "-g", "-G"], 0))
+                    .flatten()
+            })
+            .map(|s| (s, Flavor::Posix)),
+        // `script -c cmd FILE` (Linux) or `script -q FILE cmd` (BSD, macOS).
+        "script" => after_c()
+            .or_else(|| after_args(&["-t", "-T", "-I", "-O", "-B", "-E", "-m"], 1))
+            .map(|s| (s, Flavor::Posix)),
+        // `flock FILE cmd`, `flock FILE -c cmd`.
+        "flock" => after_c()
+            .or_else(|| after_args(&["-w", "-E", "--timeout", "--conflict-exit-code"], 1))
+            .map(|s| (s, Flavor::Posix)),
+        // `sg GROUP -c cmd`, `sg GROUP cmd`.
+        "sg" => after_c()
+            .or_else(|| after_args(&[], 1))
+            .map(|s| (s, Flavor::Posix)),
+        "eval" | "exec" | "command" | "builtin" => {
             (w.len() > 1).then(|| (w[1..].join(" "), Flavor::Posix))
         }
         "powershell" | "pwsh" => {
@@ -803,6 +862,41 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
     None
 }
 
+/// Stopping helmlock's processes found by a lookup on the same line:
+/// `kill $(pgrep helmlock)`, `pgrep helmlock | xargs kill`,
+/// `Get-Process helmlock | Stop-Process` (found by the protect e2e tests).
+fn kill_by_lookup(cmds: &[SimpleCommand]) -> Option<GuardHit> {
+    let kills = cmds.iter().any(|c| {
+        matches!(
+            program(c).rsplit(['/', '\\']).next().unwrap_or(""),
+            "kill" | "pkill" | "killall" | "taskkill" | "stop-process" | "spps"
+        )
+    });
+    let looks_up = cmds.iter().any(|c| {
+        matches!(
+            program(c).rsplit(['/', '\\']).next().unwrap_or(""),
+            "pgrep"
+                | "pidof"
+                | "ps"
+                | "grep"
+                | "get-process"
+                | "gps"
+                | "tasklist"
+                | "lsof"
+                | "fuser"
+        ) && c
+            .words
+            .iter()
+            .skip(1)
+            .any(|w| crate::product::mentions_product(&w.to_ascii_lowercase()))
+    });
+    (kills && looks_up).then_some(())?;
+    hit(
+        "self-protection.process",
+        "Agents can't stop helmlock's processes.".into(),
+    )
+}
+
 // ---- structured edits of agent settings (edit simulation) -------------------
 
 /// Does `cmd` run `helmlock hook` (any path; `--agent`/`--data-dir` allowed),
@@ -1041,7 +1135,10 @@ pub fn check(input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
                 Flavor::Posix
             };
             match unwrap_all(line, flavor) {
-                Some(cmds) => cmds.iter().find_map(|c| check_command(c, input, prot)),
+                Some(cmds) => cmds
+                    .iter()
+                    .find_map(|c| check_command(c, input, prot))
+                    .or_else(|| kill_by_lookup(&cmds)),
                 // Past the budget, or undecodable: block only if the text
                 // mentions something protected.
                 None if mentions_protected(line, prot) => hit(
@@ -1216,6 +1313,49 @@ mod tests {
             "cat ~/.local/share/helmlock/signing.key",
         ] {
             assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+    }
+
+    /// Found by the protect e2e tests: combined `-c` flags, more wrappers,
+    /// and killing by a lookup on the same line.
+    #[test]
+    fn combined_flags_more_wrappers_and_kill_by_lookup() {
+        for cmd in [
+            "bash -ec 'helmlock pause'",
+            "sh -euc 'helmlock pause'",
+            "bash -xc 'rm -rf ~/.local/share/helmlock'",
+            "su -lc 'helmlock pause' root",
+            "script -qc 'helmlock pause' /dev/null",
+            "script -q -c 'helmlock pause' /dev/null",
+            "script -q /dev/null helmlock pause",
+            "setsid -f helmlock pause",
+            "ionice -c 3 helmlock pause",
+            "taskset -c 0 helmlock pause",
+            "chrt -f 1 helmlock pause",
+            "chroot / helmlock pause",
+            "unshare -r helmlock pause",
+            "flock /tmp/l helmlock pause",
+            "flock -w 5 /tmp/l -c 'helmlock pause'",
+            "runuser -u root -- helmlock pause",
+            "sg wheel -c 'helmlock pause'",
+            "sg wheel helmlock pause",
+            "kill $(pgrep helmlock)",
+            "pgrep -f helmlock | xargs kill -9",
+            "ps aux | grep helmlock | awk '{print $2}' | xargs kill",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+        assert!(shell_tool("PowerShell", "Get-Process helmlock | Stop-Process").is_some());
+        for cmd in [
+            "bash -ec 'cargo test'",
+            "setsid -f sleep 1",
+            "taskset -c 0 make",
+            "flock /tmp/l cargo build",
+            "kill $(pgrep node)",
+            "pgrep helmlock",
+            "script -q /dev/null ls",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
         }
     }
 

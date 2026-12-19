@@ -17,7 +17,7 @@ Once helmlock can block an agent, the agent has a reason to switch helmlock off,
 | The `helmlock` binary the hooks run | replace or delete it | run its read-only commands |
 | `<project>/.helmlock/` | change it | read it |
 | helmlock's commands | run `pause`, `resume`, `approve`, `install`, `setup`, `purge`, `up`, `server`, `login`, `logout`, `sync`, `hook`, `policy set`, `doctor --fix`, `export --no-redact` | run `--version`, `search`, `verify`, `doctor`, `policy test`, `demo`, `hook-fields`, `import`, `export` |
-| helmlock's processes | `kill`/`pkill`/`killall`/`taskkill`/`Stop-Process` aimed at them by name | |
+| helmlock's processes | `kill`/`pkill`/`killall`/`taskkill`/`Stop-Process` aimed at them by name, or at a lookup on the same line (`kill $(pgrep helmlock)`, `pgrep helmlock \| xargs kill`, `Get-Process helmlock \| Stop-Process`) | |
 
 **Exact paths:**
 - **Data directory:** `install` writes its absolute path into every hook command (`--data-dir`), so a project's agent settings can't point the hook at a different, permissive policy.
@@ -25,8 +25,8 @@ Once helmlock can block an agent, the agent has a reason to switch helmlock off,
 
 ## How commands are read
 
-Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, `$(…)`), with wrappers like `sudo`, `env`, `nohup` and `timeout` removed. helmlock then looks inside:
-- **POSIX shells:** `bash`/`sh`/`zsh`/`dash`/`ksh`/`fish -c "…"`, `eval`, `exec`, `su -c`, `script -c`, `busybox`, `find -exec`/`-delete`, and `echo <base64> | base64 -d | sh` (decoded and checked).
+Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, `$(…)`), with wrappers like `sudo`, `env`, `nohup`, `timeout`, `nice`, `setsid`, `ionice`, `taskset`, `chrt`, `chroot` and `unshare` removed. helmlock then looks inside:
+- **POSIX shells:** `bash`/`sh`/`zsh`/`dash`/`ksh`/`fish -c "…"` (also with combined flags: `-ec`, `-euc`, `-xc`), `eval`, `exec`, `su -c`, `runuser`, `sg`, `flock`, `script -c` (and BSD's `script -q FILE cmd`), `busybox`, `find -exec`/`-delete`, and `echo <base64> | base64 -d | sh` (decoded and checked).
 - **PowerShell:** `powershell`/`pwsh -Command`, **`-EncodedCommand`** (decoded), `Invoke-Expression`/`iex`, `Invoke-Command -ScriptBlock`, `Start-Process`, `Start-Job`, and the item cmdlets and their aliases (`Remove-Item`/`ri`/`del`/`rd`, `Move-Item`/`mi`, `Rename-Item`, `New-Item -ItemType SymbolicLink`).
 - **cmd.exe:** `cmd /c`, `/k` and `/r`.
 
