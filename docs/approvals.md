@@ -52,12 +52,12 @@ Each layer below is bypassable by something on its own; together they cover ever
 
 1. **Answers are MAC-signed** with a private approval key (`keys/approval.key`). The hook accepts nothing else, so a forged answer file is ignored.
 2. **Self-protection** keeps agents from reading the key, writing the approvals folder, and running `helmlock approve` or `helmlock up` ([self-protection.md](self-protection.md)).
-3. **`helmlock approve` needs a real terminal.** There's no `--yes`. It also asks for the short code, which only people see (the Approvals page, the notification, `helmlock up`'s terminal), never anything the agent receives.
+3. **`helmlock approve` needs a real terminal.** There's no `--yes`. It also asks for the short code, which only people see (the Approvals page, the notification, `helmlock up`'s terminal), never anything the agent receives. The code is kept in the request file in the data directory, so a same-user process outside the agent's tools can read it: this layer stops agents, not other programs running as you (see the limit below).
 4. **The Approvals page** needs the sign-in cookie, a same-origin request and a per-launch CSRF token. It refuses answers from a browser that reports automation (`navigator.webdriver`): a speed bump, not a boundary.
 5. **`helmlock approve` won't run under an agent:** it refuses when a parent process is a known agent (Linux and macOS; best effort).
 6. **Answers record how they were given:** channel, OS user, and time to answer. An answer given within 2 seconds of the request is marked suspicious.
 
-**Limit:** an agent that drives your desktop (computer use) can do what you can. Where that matters, use team approval: a different person answers on the team server (below).
+**Limits:** an agent that drives your desktop (computer use) can do what you can. So can a program the agent leaves running outside its own process tree (tier B in the [bypass catalog](bypass-catalog.md)): it can read the data directory, including the request's code and the approval key. Its answer is still recorded, with channel and timing. Where that matters, use team approval: a different person answers on the team server (below).
 
 ## Choosing who asks
 

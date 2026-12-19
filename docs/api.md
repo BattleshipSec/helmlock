@@ -78,7 +78,7 @@ To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
 | Endpoint | Returns |
 |---|---|
 | `GET /api/v1/approvals` | `{csrf, approvals: [{id, created, expires, agent, session, project, kind, tool, summary, why, rules[], code}]}`: requests waiting for an answer, newest first. `summary` is the redacted, truncated action: render it as text. `csrf` is the token for answering. `404` on the team server. |
-| `POST /api/v1/approvals/{id}` | Body `{verdict: "approved"\|"denied", scope: "once"\|"session"\|"window", window_minutes?, automated}`. Header `X-Helmlock-Csrf: <csrf>` and a same-origin `Origin` are required. `automated: true` (the browser's `navigator.webdriver`) is refused with `403`. Returns `{id, verdict, scope, until, suspicious}`, or `409 {error}` if the request is unknown, expired or already answered. See `docs/approvals.md`. |
+| `POST /api/v1/approvals/{id}` | Body `{verdict: "approved"\|"denied", scope: "once"\|"session"\|"window", window_minutes?, automated}`. Header `X-Helmlock-Csrf: <csrf>` and a same-origin `Origin` are required. `automated: true` (the browser's `navigator.webdriver`) is refused with `403`, and so is a foreign `Origin`. Returns `{id, verdict, scope, until, suspicious}`, or `409 {error}` if the request is unknown, expired or already answered. See `docs/approvals.md`. |
 
 ## Decisions and integrity events
 
