@@ -1,6 +1,6 @@
 # Supported agents
 
-helmlock reads each agent's own local history. Nothing has to be installed into the agent for recording, and **recording never writes to an agent's files**; only `helmlock install` and `helmlock setup` add helmlock's hook entries, with a backup. `helmlock` (`up`) and `helmlock import` read every agent found on the machine. `import --path` reads one Claude Code location.
+helmlock reads each agent's own local history. Nothing has to be installed into the agent for recording, and **recording never writes to an agent's files**; only `helmlock install` and `helmlock setup` add helmlock's hook entries, with a backup. `helmlock` (`up`) and `helmlock import` read every agent found on the machine. `up` also starts reading an agent that is first used while it runs. `import --path` reads one Claude Code location.
 
 | Agent | Where helmlock reads | Live updates | What's recorded |
 |---|---|---|---|

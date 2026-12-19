@@ -673,6 +673,7 @@ fn import_all(
     others: &mut agents::OtherAgents,
 ) -> anyhow::Result<PollStats> {
     let quarantined_before = store.quarantine_count()?;
+    let events_before = store.event_count()?;
     let started = Instant::now();
     let files = adapter.transcript_files();
     let tty = std::io::stderr().is_terminal();
@@ -698,14 +699,18 @@ fn import_all(
     if tty && !files.is_empty() {
         eprintln!();
     }
+    // New events are those the store didn't have: an update that merges
+    // into an existing event (a hook call later seen in the transcript, a
+    // rewritten Gemini message) isn't new.
+    let events_total = store.event_count()?;
     println!(
         "Imported {} new events from {} records in {} files ({:.1}s). {} sessions, {} events in total.",
-        stats.events_emitted,
+        (events_total - events_before).max(0),
         stats.records_read,
         stats.files_scanned,
         started.elapsed().as_secs_f64(),
         store.session_count()?,
-        store.event_count()?,
+        events_total,
     );
     if stats.malformed + stats.unknown + stats.files_failed > 0 {
         println!(
@@ -1493,6 +1498,12 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
                 Ok(_) => {}
                 Err(e) => tracing::warn!(error = %e, "enforcement-gap check failed"),
             }
+        }
+        // An agent first used after start: read it too. Its directory isn't
+        // watched for notifications, so it's picked up by the fallback poll.
+        let adopted = others.adopt_new();
+        if !adopted.is_empty() {
+            println!("Also recording: {}.", adopted.join(", "));
         }
         let mut writer = IngestWriter::new(&mut store);
         // The spool first: hooks arrive before the transcript catches up.
