@@ -235,6 +235,16 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
                 .collect::<Vec<_>>()
         })
         .collect();
+    if commands.is_empty() && path.parent().is_some_and(|d| !d.exists()) {
+        // No Claude Code on this machine: nothing to hook, nothing to warn about.
+        out.push(ok(format!(
+            "Claude Code isn't set up here ({} doesn't exist), so there's no hook to check",
+            path.parent()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default()
+        )));
+        return;
+    }
     if commands.is_empty() {
         out.push(warn(
             format!("The helmlock hook isn't installed ({})", path.display()),
@@ -465,6 +475,14 @@ mod tests {
             [Status::Warn],
             "not installed is only a warning"
         );
+        // No Claude Code at all (its directory is missing): nothing to warn about.
+        let mut out = Vec::new();
+        hook_checks(
+            Some(&dir.path().join("no-claude").join("settings.json")),
+            &exe,
+            &mut out,
+        );
+        assert_eq!(status(&out), [Status::Ok]);
 
         let mut s = serde_json::json!({});
         let _ = setup::apply(&mut s, Some(&setup::hook_command(&exe)));
