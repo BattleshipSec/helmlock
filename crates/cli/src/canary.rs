@@ -85,6 +85,7 @@ pub fn run(cmd: CanaryCmd) -> anyhow::Result<ExitCode> {
                 path: path.to_string_lossy().into_owned(),
                 token,
                 created: now_ms(),
+                sha256: Some(helmlock_core::ids::sha256_hex(content.as_bytes())),
             });
             helmlock_store::canary::save(root, &canaries)?;
             println!(
@@ -107,12 +108,24 @@ pub fn run(cmd: CanaryCmd) -> anyhow::Result<ExitCode> {
                 anyhow::bail!("no canary {id}");
             };
             let c = canaries.remove(pos);
-            // Delete the file only if it's still the canary helmlock wrote.
-            if std::fs::read_to_string(&c.path).is_ok_and(|t| t.contains(&c.token)) {
+            // Delete the file only if it's still the canary helmlock wrote:
+            // byte for byte when its hash was kept, else by its token.
+            let unchanged = std::fs::read_to_string(&c.path).is_ok_and(|t| match &c.sha256 {
+                Some(h) => helmlock_core::ids::sha256_hex(t.as_bytes()) == *h,
+                None => t.contains(&c.token),
+            });
+            if unchanged {
                 std::fs::remove_file(&c.path)?;
             }
             helmlock_store::canary::save(root, &canaries)?;
-            println!("Removed canary {id}.");
+            if unchanged || !std::path::Path::new(&c.path).exists() {
+                println!("Removed canary {id}.");
+            } else {
+                println!(
+                    "Removed canary {id}. Its file {} changed since it was written, so it was kept.",
+                    c.path
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
     }

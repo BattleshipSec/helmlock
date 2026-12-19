@@ -330,7 +330,18 @@ fn is_pruned(conn: &dyn crate::db::Db, hash: &str) -> Result<bool, Error> {
 }
 
 fn check_blob(conn: &dyn crate::db::Db, seq: u64, hash: &str) -> Result<Option<Problem>, Error> {
-    match crate::ingest::read_blob(conn, hash)? {
+    // A stored blob that no longer decompresses was altered too (found by
+    // the protect e2e tests: it ended `verify` with a zstd error).
+    let blob = match crate::ingest::read_blob(conn, hash) {
+        Err(Error::Io(_)) => {
+            return Ok(Some(Problem::BlobMismatch {
+                seq,
+                hash: hash.to_owned(),
+            }));
+        }
+        other => other?,
+    };
+    match blob {
         None => Ok(Some(Problem::MissingBlob {
             seq,
             hash: hash.to_owned(),

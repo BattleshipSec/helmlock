@@ -215,6 +215,18 @@ pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
 const WRAPPERS: &[&str] = &[
     "sudo",
     "doas",
+    // Process-attribute wrappers (found by the protect e2e tests).
+    "setsid",
+    "ionice",
+    "taskset",
+    "chrt",
+    "chroot",
+    "unshare",
+    // Tools that run their tail as a command (found by the protect e2e
+    // tests: `chronic helmlock pause` ran).
+    "chronic",
+    "unbuffer",
+    "watch",
     "env",
     "time",
     "nohup",
@@ -245,14 +257,29 @@ fn normalize(mut words: Vec<String>) -> SimpleCommand {
             start += 1;
             // Skip the wrapper's own options (and the values of the few that
             // take one), plus `timeout`'s duration / `nice`'s level.
+            // Positional arguments before the command: `chroot DIR`,
+            // `taskset MASK`, `chrt PRIORITY`.
+            let mut positionals =
+                usize::from(matches!(base.as_str(), "chroot" | "taskset" | "chrt"));
             while let Some(opt) = words.get(start) {
-                if opt.starts_with('-') {
+                if opt == "--" {
+                    start += 1;
+                    break;
+                } else if opt.starts_with('-') {
                     let takes_value =
-                        matches!(opt.as_str(), "-u" | "-g" | "-C" | "-n" | "-s" | "-k" | "-I");
+                        matches!(opt.as_str(), "-u" | "-g" | "-C" | "-n" | "-s" | "-k" | "-I")
+                            || (base == "ionice" && matches!(opt.as_str(), "-c" | "-p"));
+                    // `taskset -p PID` changes a running process: no command.
+                    if base == "taskset" && opt.starts_with("-p") {
+                        positionals = 0;
+                    }
                     start += if takes_value { 2 } else { 1 };
                 } else if (base == "timeout" || base == "nice")
                     && opt.chars().next().is_some_and(|c| c.is_ascii_digit())
                 {
+                    start += 1;
+                } else if positionals > 0 {
+                    positionals -= 1;
                     start += 1;
                 } else {
                     break;

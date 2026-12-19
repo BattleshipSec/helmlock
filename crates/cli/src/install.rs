@@ -266,13 +266,14 @@ pub fn apply_opts(
             // Codex and Gemini: matcher groups holding handler lists.
             _ => {
                 for group in entries.iter_mut() {
+                    let all = crate::setup::group_matches_all(group);
                     if let Some(list) = group.get_mut("hooks").and_then(Value::as_array_mut) {
                         list.retain(|h| {
                             if !is_ours(h) {
                                 return true;
                             }
                             had_ours = true;
-                            let keep = want.as_ref() == Some(h) && !kept;
+                            let keep = want.as_ref() == Some(h) && all && !kept;
                             kept |= keep;
                             keep
                         });

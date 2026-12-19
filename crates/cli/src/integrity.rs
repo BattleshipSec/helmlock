@@ -74,6 +74,8 @@ fn expected(t: Target) -> Vec<&'static str> {
 
 fn has_helmlock_command(v: &Value) -> bool {
     match v {
+        // A group behind a narrower matcher doesn't hook every tool.
+        Value::Object(m) if m.contains_key("hooks") && !setup::group_matches_all(v) => false,
         Value::Object(m) => {
             ["command", "bash"].iter().any(|k| {
                 m.get(*k)
@@ -201,6 +203,7 @@ fn save(root: &Path, r: &Recorded) -> std::io::Result<()> {
 pub fn record_install(root: &Path, t: Target, installed: bool, config: &Path, now: i64) {
     let mut r = load(root);
     let known = r.contains_key(t.name());
+    let was_broken = r.get(t.name()) == Some(&false);
     let changed = if installed {
         r.insert(t.name().to_owned(), true) != Some(true)
     } else {
@@ -217,8 +220,20 @@ pub fn record_install(root: &Path, t: Target, installed: bool, config: &Path, no
     if let Err(e) = ready.and_then(|()| save(root, &r)) {
         eprintln!("Couldn't record the install in {}: {e}", root.display());
     }
-    // A repaired (not new) install isn't a new interval.
+    // A repaired (not new) install isn't a new interval, but repairing
+    // hooks the watcher saw removed is their restoration: record it here,
+    // since the watcher now finds them recorded as intact and stays quiet
+    // (found by the protect e2e tests).
     if installed && known {
+        if was_broken {
+            let _ = helmlock_hooks::record_integrity(
+                root,
+                "hook_restored",
+                Some(t.name()),
+                format!("helmlock's hooks are back in {}", config.display()),
+                now,
+            );
+        }
         return;
     }
     let (kind, verb) = if installed {
@@ -479,6 +494,64 @@ mod tests {
 
         write(&cfg, &v);
         assert_eq!(watch_tick_with(&root, None, 5, &files).len(), 1);
+
+        let spool =
+            std::fs::read_to_string(root.join("spool").join(helmlock_hooks::INTEGRITY_SPOOL))
+                .map_err(|e| e.to_string())?;
+        let kinds: Vec<String> = spool
+            .lines()
+            .filter_map(|l| helmlock_core::policy::Receipt::from_line(l.as_bytes()))
+            .filter_map(|r| match r {
+                helmlock_core::policy::Receipt::Integrity(i) => Some(i.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kinds, ["hook_installed", "hook_removed", "hook_restored"]);
+        Ok(())
+    }
+
+    /// Found by the protect e2e tests: a narrowed matcher counts as a
+    /// removal, and repairing through `install` records the restoration.
+    #[test]
+    fn a_narrowed_matcher_is_a_removal_and_a_repair_is_a_restoration() -> Result<(), String> {
+        let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let root = tmp.path().join("data");
+        let cfg = tmp.path().join("codex/hooks.json");
+        let files = |t: Target| (t == Target::Codex).then(|| cfg.clone());
+        let cmd = "\"/opt/helmlock\" hook --agent codex";
+        let mut v = serde_json::json!({});
+        install::apply(Target::Codex, &mut v, Some(cmd), false)?;
+        write(&cfg, &v);
+        record_install(&root, Target::Codex, true, &cfg, 1);
+
+        let mut narrowed = v.clone();
+        narrowed["hooks"]["PreToolUse"][0]["matcher"] = serde_json::json!("NoSuchTool");
+        write(&cfg, &narrowed);
+        let lines = watch_tick_with(&root, None, 2, &files);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("PreToolUse"), "{lines:?}");
+
+        // `install` (or `doctor --fix`) puts back an entry that matches all.
+        let mut fixed = narrowed.clone();
+        install::apply(Target::Codex, &mut fixed, Some(cmd), false)?;
+        assert!(
+            state_of(
+                Target::Codex,
+                &{
+                    write(&cfg, &fixed);
+                    cfg.clone()
+                },
+                cmd,
+                &setup::HookOptions::default(),
+                None
+            )
+            .intact()
+        );
+        record_install(&root, Target::Codex, true, &cfg, 3);
+        assert!(
+            watch_tick_with(&root, None, 4, &files).is_empty(),
+            "no second event"
+        );
 
         let spool =
             std::fs::read_to_string(root.join("spool").join(helmlock_hooks::INTEGRITY_SPOOL))
