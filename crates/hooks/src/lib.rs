@@ -794,7 +794,14 @@ pub fn run_limited(
         verdict
     });
     let mut decision = None;
-    if (outcome.verdict.decision > Decision::Observe || outcome.fail.is_some())
+    // An action an org exemption let through is recorded too, naming the
+    // exemption (docs/team-policy.md), though its decision is `observe`.
+    let exempted = outcome
+        .verdict
+        .rules
+        .iter()
+        .any(|r| r.layer.starts_with("exemption "));
+    if (outcome.verdict.decision > Decision::Observe || outcome.fail.is_some() || exempted)
         && let Some(root) = root
         && let Ok(r) = receipt(
             Some(root),
