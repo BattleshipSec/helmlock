@@ -30,7 +30,7 @@ function watch(page: Page): string[] {
  * Serious and critical WCAG 2 A/AA violations axe finds on the page, as
  * "path: rule at target" lines. Colour contrast is recorded as an
  * annotation but doesn't fail the run yet: the palette is new and hasn't
- * had an axe run (docs/bugs.md).
+ * had an axe run.
  */
 async function axeProblems(page: Page, path: string): Promise<string[]> {
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

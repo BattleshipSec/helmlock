@@ -4,9 +4,7 @@
 //! idempotent, backed up, atomic, refuses invalid JSON); the same rules
 //! apply here.
 //!
-//! Config formats are from the agents' docs (checked 2026-12-06,
-//! `docs/research/phase-c.md`) and still to be confirmed against the real
-//! agents (a maintainer step in C1b).
+//! Config formats follow each agent's hook documentation.
 //!
 //! **Fail-closed switches** (D2): Codex `onFailure: "block"` and Cursor
 //! `failClosed: true` are set on pre-tool hooks only once a rule asks or

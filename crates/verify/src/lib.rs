@@ -356,6 +356,10 @@ pub fn verify_expecting(bundle: &Value, expected_key: Option<&str>) -> Result<Re
                 ));
             }
             groups.entry((event, seal)).or_default().push(f);
+        } else if seals.contains_key(event) {
+            // The event's findings are sealed in the run: an unsealed one
+            // was added after the fact.
+            return Err(format!("a finding of event {event} isn't in its seal"));
         }
     }
     let mut findings_sealed = 0;

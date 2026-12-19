@@ -219,6 +219,17 @@ fn tampered_findings_fail_even_when_resigned() -> R {
         "{}",
         fails(&b)
     );
+
+    // An extra, unsealed finding on an event whose findings are sealed.
+    let mut b = good.clone();
+    let mut extra = b["findings"][0].clone();
+    extra["seal"] = Value::Null;
+    extra["rule_id"] = json!("made.up");
+    if let Some(list) = b["findings"].as_array_mut() {
+        list.push(extra);
+    }
+    resign(&d, &mut b)?;
+    assert!(fails(&b).contains("isn't in its seal"), "{}", fails(&b));
     Ok(())
 }
 

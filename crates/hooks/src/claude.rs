@@ -1,5 +1,4 @@
-//! Claude Code's hook protocol (checked against the docs on 2026-12-06,
-//! `docs/research/phase-c.md`):
+//! Claude Code's hook protocol:
 //!
 //! - `PreToolUse`: deny with `hookSpecificOutput.permissionDecision:
 //!   "deny"` and a reason (shown to the model); ask natively with `"ask"`;

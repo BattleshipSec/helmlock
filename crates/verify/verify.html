@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YRcb6fUijIvqWcZ2KSzy9XEOvw4k5RmhVB2ujTnrtnc='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-nJoqO4PI5mOXD68N6kSrCi3sEXY1hY8vpqSVN1XoZPE='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>helmlock evidence verifier</title>
 <style>
@@ -127,6 +127,8 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
         const k = f.event_id + "\n" + f.seal;
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k).push(f);
+      } else if (seals.has(f.event_id)) {
+        throw new Error("a finding of event " + f.event_id + " isn't in its seal");
       }
     }
     let findingsSealed = 0;
