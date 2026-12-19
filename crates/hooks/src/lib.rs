@@ -883,6 +883,58 @@ pub fn run_limited(
     render(agent, &action, &outcome, payload, &value)
 }
 
+/// The reply after the hook crashed outside the decision (which has its own
+/// fail modes). When the policy asks or blocks anywhere, the crash is
+/// handled like a decision that crashed: the `[fail]` mode for the
+/// strictest rule that could apply to this action (closed by default for
+/// ask and block). When every rule observes, or the action can't be read,
+/// nothing is stopped. Call it inside `catch_unwind`: it reloads the policy
+/// and may hit the same bug.
+pub fn crash_reply(
+    installed: agents::AgentKind,
+    env: &dyn Fn(&str) -> Option<String>,
+    root: Option<&Path>,
+    payload: &[u8],
+    now: i64,
+) -> Reply {
+    use agents::AgentKind;
+    let Some(root) = root else {
+        // Built-in rules only observe.
+        return Reply::default();
+    };
+    let value: serde_json::Value =
+        serde_json::from_slice(payload).unwrap_or(serde_json::Value::Null);
+    let agent = agents::identify(installed, &value, env);
+    if !agent.enforces() {
+        return Reply::default();
+    }
+    let policy = load_policy(root, now);
+    if !policy
+        .rules
+        .policies()
+        .any(|(_, p, _)| p.decision.prevents())
+    {
+        return Reply::default();
+    }
+    let action = match agent {
+        AgentKind::ClaudeCode | AgentKind::Copilot => {
+            claude::action(&helmlock_ingest::hook::spool_line(payload, now))
+        }
+        other => agents::action(other, &value, now),
+    };
+    let Some(action) = action else {
+        return Reply::default();
+    };
+    let paused = policy.allow_pause && pause::active(root, now).is_some();
+    let outcome = fail_outcome(
+        &policy.rules,
+        &action,
+        paused,
+        "helmlock hit an internal error".to_owned(),
+    );
+    render(agent, &action, &outcome, payload, &value)
+}
+
 fn render(
     agent: agents::AgentKind,
     action: &Action,

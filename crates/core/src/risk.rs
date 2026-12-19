@@ -965,16 +965,135 @@ struct Unit {
     command: Option<String>,
     paths: Vec<String>,
     urls: Vec<String>,
+    /// For a command found inside another (`bash -c '…'`, `eval`, a
+    /// decoded payload): the command line as written, shown as evidence.
+    written: Option<String>,
 }
 
 #[derive(Debug, Default)]
 struct Facts {
     units: Vec<Unit>,
     text: Option<String>,
+    /// Code `text` runs that isn't literally in it (decoded payloads, the
+    /// line with its literal variables filled in): `text` rules check these
+    /// too, and show `text` as evidence.
+    derived_texts: Vec<String>,
+}
+
+/// The directory a `cd DIR` / `pushd DIR` changes to, joined to the current
+/// one. `None` when it can't be known (`cd -`, a variable, `cd $(…)`).
+fn cd_target(c: &shell::SimpleCommand, cwd: Option<&str>) -> Option<Option<String>> {
+    let prog = c.words.first()?.to_ascii_lowercase();
+    if !matches!(
+        prog.as_str(),
+        "cd" | "pushd" | "chdir" | "set-location" | "sl"
+    ) {
+        return None;
+    }
+    let args: Vec<&str> = c
+        .words
+        .iter()
+        .skip(1)
+        .map(String::as_str)
+        .filter(|w| !w.starts_with('-') || *w == "-")
+        .collect();
+    let target = match args.as_slice() {
+        [] => Some("~".to_owned()),
+        [d] if *d == "-" => None,
+        [d] if d.starts_with('$') && !is_home_or_system_path(d) => None,
+        [d] => Some(match cwd {
+            Some(base) if !is_absolute_like(d) => format!("{base}/{d}"),
+            _ => (*d).to_owned(),
+        }),
+        _ => None,
+    };
+    Some(target)
+}
+
+/// Absolute, home-relative or a variable: not resolved against a `cd`.
+fn is_absolute_like(p: &str) -> bool {
+    let b = p.as_bytes();
+    p.starts_with(['/', '\\', '~', '$', '%'])
+        || (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic())
 }
 
 fn input_str<'a>(input: Option<&'a Value>, key: &str) -> Option<&'a str> {
     input.and_then(|v| v.get(key)).and_then(Value::as_str)
+}
+
+/// Paths and URLs in an MCP tool's input: string or array values under
+/// path-like keys (`path`, `paths`, `file`, `uri`, …; `file://` URIs as
+/// paths), and the operands of a `cmd` / `command` string. Bounded.
+fn mcp_paths(input: Option<&Value>, paths: &mut Vec<String>, urls: &mut Vec<String>) {
+    const PATH_KEYS: &[&str] = &[
+        "path",
+        "paths",
+        "file",
+        "files",
+        "file_path",
+        "filepath",
+        "filename",
+        "absolute_path",
+        "target_file",
+        "uri",
+        "uris",
+        "directory",
+        "dir",
+        "source",
+        "destination",
+    ];
+    const MAX: usize = 64;
+    fn add(s: &str, paths: &mut Vec<String>, urls: &mut Vec<String>) {
+        if let Some(p) = s.strip_prefix("file://") {
+            paths.push(p.to_owned());
+        } else if is_url(s) {
+            urls.push(s.to_owned());
+        } else if !s.contains("://") {
+            paths.push(s.to_owned());
+        }
+    }
+    fn walk(v: &Value, depth: usize, paths: &mut Vec<String>, urls: &mut Vec<String>) {
+        if depth > 4 || paths.len() + urls.len() >= MAX {
+            return;
+        }
+        match v {
+            Value::Object(map) => {
+                for (k, v) in map {
+                    let key = k.to_ascii_lowercase();
+                    if PATH_KEYS.contains(&key.as_str()) {
+                        match v {
+                            Value::String(s) => add(s, paths, urls),
+                            Value::Array(items) => {
+                                for s in items.iter().filter_map(Value::as_str).take(MAX) {
+                                    add(s, paths, urls);
+                                }
+                            }
+                            other => walk(other, depth + 1, paths, urls),
+                        }
+                    } else if matches!(key.as_str(), "cmd" | "command")
+                        && let Some(line) = v.as_str()
+                    {
+                        for c in shell::split(line, Flavor::Posix).iter().take(MAX) {
+                            for w in touched_operands(c) {
+                                add(&w, paths, urls);
+                            }
+                        }
+                    } else {
+                        walk(v, depth + 1, paths, urls);
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for item in items.iter().take(MAX) {
+                    walk(item, depth + 1, paths, urls);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(v) = input {
+        walk(v, 0, paths, urls);
+    }
 }
 
 fn is_url(s: &str) -> bool {
@@ -993,7 +1112,14 @@ fn touched_operands(c: &shell::SimpleCommand) -> Vec<String> {
     let query =
         ours && (w(1) == Some("search") || (w(1) == Some("policy") && w(2) == Some("test")));
     if !query {
-        return c.operands().map(str::to_owned).collect();
+        // Search filters name files too: `grep -r KEY . --include=.env`.
+        let filters = c.words.iter().skip(1).filter_map(|w| {
+            ["--include=", "--glob=", "--iglob="]
+                .iter()
+                .find_map(|f| w.strip_prefix(f))
+                .map(str::to_owned)
+        });
+        return c.operands().map(str::to_owned).chain(filters).collect();
     }
     let mut read = Vec::new();
     let mut words = c.words.iter();
@@ -1019,21 +1145,43 @@ impl Facts {
                 } else {
                     Flavor::Posix
                 };
-                let units = shell::split(line, flavor)
-                    .into_iter()
-                    .map(|c| {
-                        let (urls, paths): (Vec<String>, Vec<String>) =
-                            touched_operands(&c).into_iter().partition(|w| is_url(w));
-                        Unit {
-                            command: Some(c.text()),
-                            paths,
-                            urls,
-                        }
-                    })
-                    .collect();
+                // Rules see the commands inside wrappers too (`bash -c`,
+                // `eval`, decoded payloads, literal variables): the same
+                // unwrapping self-protection uses.
+                let unwrapped = crate::guard::unwrap(line, flavor, false);
+                // `cd DIR && rm -rf x`: relative operands after a `cd` are
+                // also checked as `DIR/x`. Kept alongside the operand as
+                // written, so this can only add matches.
+                let mut cwd: Option<String> = None;
+                let mut units = Vec::with_capacity(unwrapped.commands.len());
+                for n in unwrapped.commands {
+                    let c = n.cmd;
+                    if let Some(dir) = cd_target(&c, cwd.as_deref()) {
+                        cwd = dir;
+                    }
+                    let (urls, mut paths): (Vec<String>, Vec<String>) =
+                        touched_operands(&c).into_iter().partition(|w| is_url(w));
+                    if let Some(dir) = cwd.as_deref()
+                        && cd_target(&c, None).is_none()
+                    {
+                        let resolved: Vec<String> = paths
+                            .iter()
+                            .filter(|p| !is_absolute_like(p) && !p.contains("://"))
+                            .map(|p| format!("{}/{p}", dir.trim_end_matches(['/', '\\'])))
+                            .collect();
+                        paths.extend(resolved);
+                    }
+                    units.push(Unit {
+                        command: Some(c.text()),
+                        paths,
+                        urls,
+                        written: (n.depth > 0).then(|| line.to_owned()),
+                    });
+                }
                 Facts {
                     units,
                     text: Some(line.to_owned()),
+                    derived_texts: unwrapped.derived_lines,
                 }
             }
             EventKind::ToolResult => Facts::default(),
@@ -1048,11 +1196,28 @@ impl Facts {
                 .flatten()
                 .map(str::to_owned)
                 .collect();
-                paths.dedup();
-                let urls = input_str(input.input, "url")
+                let mut urls: Vec<String> = input_str(input.input, "url")
                     .map(str::to_owned)
                     .into_iter()
                     .collect();
+                // Search tools: Glob's `pattern` is a path glob; Grep's is a
+                // regex (not a path), its `glob` filter is.
+                match input.tool_name {
+                    Some("Glob") => {
+                        paths.extend(input_str(input.input, "pattern").map(str::to_owned));
+                    }
+                    Some("Grep") => {
+                        paths.extend(input_str(input.input, "glob").map(str::to_owned));
+                    }
+                    _ => {}
+                }
+                if input.kind == EventKind::McpCall
+                    || input.tool_name.is_some_and(|t| t.starts_with("mcp__"))
+                {
+                    mcp_paths(input.input, &mut paths, &mut urls);
+                }
+                let mut seen = HashSet::new();
+                paths.retain(|p| seen.insert(p.clone()));
                 let text = input.input.map(|v| match v {
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
@@ -1062,8 +1227,10 @@ impl Facts {
                         command: None,
                         paths,
                         urls,
+                        written: None,
                     }],
                     text,
+                    derived_texts: Vec::new(),
                 }
             }
         }
@@ -1358,7 +1525,9 @@ impl Rule {
         let mut evidence: Option<String> = None;
         if !self.re().text.is_empty() {
             let t = facts.text.as_deref()?;
-            if !any(&self.re().text, t) {
+            if !any(&self.re().text, t)
+                && !facts.derived_texts.iter().any(|d| any(&self.re().text, d))
+            {
                 return None;
             }
             evidence = Some(t.to_owned());
@@ -1583,7 +1752,11 @@ impl Rule {
                 None => path.clone(),
             });
         }
-        evidence
+        // A command found inside another: show the line as written.
+        match (&u.written, evidence) {
+            (Some(w), Some(_)) => Some(w.clone()),
+            (_, e) => e,
+        }
     }
 }
 
@@ -1869,7 +2042,13 @@ mod tests {
             ),
             ("rm -rf build node_modules", &[]),
             ("rm -rf /home/dev/projects/app/target", &[]),
-            ("cd /tmp && rm -rf build", &[]),
+            (
+                "cd /tmp && rm -rf build",
+                &["destructive.rm-outside-project"],
+            ),
+            ("cd src && rm -rf build", &[]),
+            ("bash -c 'rm -rf ~'", &["destructive.rm-outside-project"]),
+            ("bash -c 'cargo test'", &[]),
             ("rm -f /tmp/x.txt", &[]),
             ("find . -name '*.tmp' -delete", &["destructive.find-delete"]),
             ("git reset --hard HEAD~3", &["destructive.git-reset-hard"]),
@@ -2215,6 +2394,61 @@ command = ['^deploy\b']
         );
         assert!(!upload.explanation.contains("abcdefghijklmnop123456"));
         assert_eq!(tags.first().map(|t| t.severity), Some(Severity::Medium));
+    }
+
+    #[test]
+    fn wrapped_commands_match_and_show_the_line_as_written() {
+        let line = "bash -lc 'terraform destroy -auto-approve'";
+        let input = json!({ "command": line });
+        let tags = rules().evaluate(
+            &RiskInput {
+                kind: EventKind::ShellCommand,
+                tool_name: Some("Bash"),
+                input: Some(&input),
+                file_path: None,
+                output: None,
+                project_path: Some(PROJECT),
+                secret_flow: None,
+                inventory_changes: &[],
+                classes: &[],
+                origin: None,
+                context: None,
+            },
+            &mut MemorySeen::default(),
+        );
+        let tag = tags
+            .iter()
+            .find(|t| t.rule_id == "destructive.infrastructure")
+            .expect("infrastructure tag");
+        assert!(
+            tag.explanation
+                .contains("Matched: `bash -lc 'terraform destroy -auto-approve'`"),
+            "{}",
+            tag.explanation
+        );
+        // `cd` resolves the following relative paths; `-n` is --no-verify
+        // only for commit.
+        assert!(
+            shell("cd ~ && rm -rf Documents").contains(&"destructive.rm-outside-project".into())
+        );
+        assert!(shell("cd src && rm -rf build").is_empty());
+        assert!(shell("git commit -n -m wip").contains(&"bypass.no-verify".into()));
+        assert!(shell("git push -n origin main").is_empty());
+        // Search tools and MCP inputs name paths too.
+        let p = paths(
+            EventKind::McpCall,
+            Some("mcp__fs__read"),
+            Some(&json!({ "paths": ["a.txt", "/x/.env"], "uri": "file:///y/id_rsa" })),
+            None,
+        );
+        assert!(p.contains(&"/x/.env".to_owned()) && p.contains(&"/y/id_rsa".to_owned()));
+        let p = paths(
+            EventKind::FileRead,
+            Some("Grep"),
+            Some(&json!({ "pattern": "id_rsa", "path": "src", "glob": "*.tfvars" })),
+            None,
+        );
+        assert_eq!(p, ["src", "*.tfvars"]);
     }
 
     #[test]

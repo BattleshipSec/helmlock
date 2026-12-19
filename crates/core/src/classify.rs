@@ -338,6 +338,13 @@ fn is_credential(p: &str, name: &str) -> bool {
         || p.contains("/.config/gcloud/")
         || p.contains("/.azure/")
         || p.contains("/keychains/")
+        || matches!(name, "secrets.yml" | "secrets.yaml" | ".envrc")
+        || name.ends_with(".tfvars")
+        || name.ends_with(".tfvars.json")
+        || p.contains("/.config/gh/hosts.yml")
+        || p.ends_with("/.claude/.credentials.json")
+        || p.ends_with("/.codex/auth.json")
+        || p.ends_with("/.gemini/oauth_creds.json")
 }
 
 #[cfg(test)]

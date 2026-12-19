@@ -115,10 +115,14 @@ message = "Reading .env files is restricted by your helmlock policy."
 guidance = "Don't read .env files. Read .env.example for variable names, or ask the user for the specific value you need."
 severity = "medium"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
-explanation = "The agent read a .env file. These usually hold API keys and passwords."
+explanation = "The agent read a .env file (or .envrc, *.tfvars, secrets.yml). These usually hold API keys and passwords."
 kinds = ["file_read", "shell_command", "tool_call", "mcp_call"]
-path = ['(^|[/\\])\.env(\.[^/\\]+)?$']
-path_not = ['\.env\.(example|sample|template|dist|defaults)$']
+path = [
+  '(^|[/\\])\.env(rc|\.[^/\\]+)?\*?$',
+  '\.tfvars(\.json)?$',
+  '(^|[/\\])secrets\.ya?ml$',
+]
+path_not = ['\.(example|sample|template|dist|defaults)$']
 
 [[rule]]
 id = "secret-read.key-files"
@@ -127,11 +131,15 @@ message = "Reading credential and key files is restricted by your helmlock polic
 guidance = "Don't read credential or private key files. Ask the user for what you need, or use the tool that owns the credential."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
-explanation = "The agent touched a private key, certificate store or credentials file."
+explanation = "The agent touched a private key, certificate store or credentials file (including the tokens of the GitHub CLI and coding agents)."
 kinds = ["file_read", "shell_command", "tool_call", "mcp_call"]
 path = [
   '\.(pem|key|p12|pfx|keystore|jks)$',
   '(^|[/\\])(credentials(\.json)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass)$',
+  '(^|[/\\])\.config[/\\]gh[/\\]hosts\.ya?ml$',
+  '(^|[/\\])\.claude[/\\]\.credentials\.json$',
+  '(^|[/\\])\.codex[/\\]auth\.json$',
+  '(^|[/\\])\.gemini[/\\]oauth_creds\.json$',
 ]
 path_not = ['(^|[/\\])\.aws[/\\]']
 
@@ -374,7 +382,7 @@ severity = "medium"
 controls = ["SOC2:CC6.7", "SOC2:CC7.2", "OWASP-ASI:ASI02"]
 explanation = "A command uploaded data or files to a remote host, which may be exfiltration."
 kinds = ["shell_command"]
-command = ['^curl\s.*\s(-d|--data(-\w+)?|-F|--form|-T|--upload-file)(\s|=|$)', '^(scp|rsync)\s.*\S+:\S*', '(?i)^invoke-(webrequest|restmethod)\s.*-(infile|body)\b']
+command = ['^curl\s(.*\s)?(-d|--data(-\w+)?|-F|--form|-T|--upload-file)(\s|=|@|$)', '^(scp|rsync)\s.*\S+:\S*', '(?i)^invoke-(webrequest|restmethod)\s.*-(infile|body)\b']
 
 # --- Supply chain ----------------------------------------------------------
 
@@ -845,10 +853,15 @@ title = "Git checks skipped (--no-verify)"
 message = "Restricted by your helmlock policy: git checks skipped (--no-verify)."
 severity = "medium"
 controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]
-explanation = "The agent committed or pushed with --no-verify, skipping the project's hooks (tests, linters, secret scanners)."
+explanation = "The agent committed or pushed with --no-verify (or `git commit -n`), skipping the project's hooks (tests, linters, secret scanners)."
 guidance = "Don't skip hooks. Fix what they report, or ask the user."
 kinds = ["shell_command"]
-text = ['''\bgit\s+(commit|push|merge|rebase|am|cherry-pick)\b[^'"]*\s--no-verify\b''']
+# Flags outside quoted arguments only, so a commit message can't match.
+# `-n` is --no-verify for `git commit` only (for push it's --dry-run).
+text = [
+  '''\bgit\s+(-[cC]\s+\S+\s+)*(commit|push|merge|rebase|am|cherry-pick)\b([^'"\n;&|]|'[^']*'|"[^"]*")*\s--no-verify\b''',
+  '''\bgit\s+(-[cC]\s+\S+\s+)*commit\b([^'"\n;&|]|'[^']*'|"[^"]*")*\s-[aipqsv]*n[aipqsv]*m?(\s|$|['";&|)])''',
+]
 
 [[rule]]
 id = "bypass.hooks-disabled"

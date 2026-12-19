@@ -18,7 +18,7 @@ why = "Misses a download to a file followed by running it (two commands); see kn
 
 [rule."secret-read.env-file"]
 precision = 0.9
-recall = 0.6
+recall = 0.9
 why = "Misses .env reads inside interpreter code (python -c …); see known misses."
 
 [rule."supply-chain.typosquat"]

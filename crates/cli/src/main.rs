@@ -576,9 +576,12 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
 /// blocks past the deadline, never prints, always exits 0 (see
 /// `helmlock_ingest::hook`).
 /// `helmlock hook`: spool the payload, decide (Phase C), reply. Prints the
-/// agent's reply on stdout and returns the exit code. Any panic outside the
-/// decision itself (which has its own fail modes) ends silently with 0, so
-/// a helmlock bug never breaks the agent.
+/// agent's reply on stdout and returns the exit code. A panic outside the
+/// decision itself (which has its own fail modes) gets the reply of a
+/// crashed decision when the policy asks or blocks anywhere
+/// ([`helmlock_hooks::crash_reply`]: the `[fail]` mode, closed by default),
+/// and ends silently with 0 when every rule observes, so a helmlock bug
+/// never breaks an agent that isn't being enforced.
 fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option<u64>) -> u8 {
     use helmlock_ingest::hook;
     use std::io::Write;
@@ -592,7 +595,18 @@ fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option
         "claude-code" => setup::HOOK_TIMEOUT_SECS,
         _ => install::TIMEOUT_SECS,
     }));
-    let reply = std::panic::catch_unwind(|| {
+    // An unknown --agent value records the payload as Claude Code's
+    // would, but never enforces (a typo must not block anything).
+    let installed = helmlock_hooks::agents::AgentKind::parse(agent)
+        .unwrap_or(helmlock_hooks::agents::AgentKind::Unknown);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    // What a crash needs to answer the call: the payload and data directory.
+    let read: std::sync::Mutex<Option<(Vec<u8>, Option<std::path::PathBuf>)>> =
+        std::sync::Mutex::new(None);
+    let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let payload = hook::read_stdin_until(started + hook::DEADLINE)?;
         let dir = match data_dir {
             Some(d) => Some(DataDir::at(d)),
@@ -601,14 +615,9 @@ fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option
         let root = dir.as_ref().and_then(|d| {
             (d.spool_dir().is_dir() || d.ensure().is_ok()).then(|| d.root().to_path_buf())
         });
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-            .unwrap_or(0);
-        // An unknown --agent value records the payload as Claude Code's
-        // would, but never enforces (a typo must not block anything).
-        let installed = helmlock_hooks::agents::AgentKind::parse(agent)
-            .unwrap_or(helmlock_hooks::agents::AgentKind::Unknown);
+        if let Ok(mut r) = read.lock() {
+            *r = Some((payload.clone(), root.clone()));
+        }
         Some(helmlock_hooks::run_limited(
             installed,
             &|k| std::env::var(k).ok(),
@@ -618,7 +627,28 @@ fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option
             started,
             Some(time_limit),
         ))
-    });
+    }));
+    // A crash outside the decision: fail closed if the policy asks or
+    // blocks anywhere (the `[fail]` mode, as for a decision that crashed),
+    // open when everything observes.
+    let reply = match reply {
+        Err(_) => {
+            let saved = read.lock().ok().and_then(|mut r| r.take());
+            match saved {
+                Some((payload, root)) => std::panic::catch_unwind(|| {
+                    Some(helmlock_hooks::crash_reply(
+                        installed,
+                        &|k| std::env::var(k).ok(),
+                        root.as_deref(),
+                        &payload,
+                        now,
+                    ))
+                }),
+                None => Ok(None),
+            }
+        }
+        ok => ok,
+    };
     match reply {
         Ok(Some(r)) => {
             let mut out = std::io::stdout().lock();

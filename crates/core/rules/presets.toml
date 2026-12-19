@@ -11,7 +11,7 @@ does_not_stop = "Anything. It records and flags."
 
 [[preset]]
 name = "developer-safe"
-summary = "Blocks reading SSH, cloud and key files, recursive deletes outside the project, and a secret sent after a prompt injection; asks before remote scripts, force pushes, publishes and destructive infrastructure or database commands; guides the agent after possible prompt injection."
+summary = "Blocks reading SSH, cloud and key files, recursive deletes outside the project, and a secret sent after a prompt injection; asks before reading .env files, remote scripts, force pushes, publishes and destructive infrastructure or database commands; guides the agent after possible prompt injection."
 does_not_stop = "Anything that runs inside an allowed program (`npm test` running a malicious script), secrets in formats helmlock doesn't recognize, and attack patterns no rule describes yet."
 
 [preset.decisions]
@@ -19,7 +19,7 @@ does_not_stop = "Anything that runs inside an allowed program (`npm test` runnin
 "secret-read.cloud-credentials" = "block"
 "secret-read.key-files" = "block"
 "secret-read.keychain" = "block"
-"secret-read.env-file" = "warn"
+"secret-read.env-file" = "ask"
 "secret-exposure.sent" = "ask"
 "exfil.secret-after-injection" = "block"
 "destructive.rm-outside-project" = "block"

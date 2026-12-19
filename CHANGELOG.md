@@ -13,6 +13,17 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 - The session replay shows one findings card per event: the most severe finding first, the other rules it matched under "Also matched".
 - The exit-code note moved from the replay's toolbar into a tooltip on each exit-code chip (keyboard-focusable).
 - The causal chain uses the Violet night theme's tokens instead of fixed colors.
+- The `developer-safe` preset asks before reading `.env` files (it used to warn).
+
+### Security
+- **Rules see inside wrappers.** Policy rules now match the commands inside `bash -c`/`sh -lc` (and zsh, dash, ksh), `eval`, `powershell -EncodedCommand`, base64 piped to a shell, `find -exec` and variables assigned on the same line, with the same unwrapping self-protection already used. `bash -c 'rm -rf ~'`, `sh -c 'git push --force'`, `eval "rm -rf ~"` and `F=.env; cat $F` used to match no rule. Evidence shows the command line as written.
+- **`cd` first:** after `cd DIR`, relative paths are also checked against `DIR`, so `cd ~ && rm -rf Documents` counts as a delete outside the project.
+- **A crash in the hook outside the decision** fails closed when your policy asks or blocks anywhere (the `[fail]` mode, as for a decision that crashed). It used to always let the action run. With every rule observing, it still never stops the agent.
+
+### Fixed
+- `bypass.no-verify` matches `git commit -n` (not `git push -n`, a dry run), and a commit message in quotes before `--no-verify` no longer hides it.
+- `network.upload` matches when the data flag comes first (`curl -d @file https://…`, `curl --data-binary @f url`).
+- Secret files: `secret-read.env-file` covers `.envrc`, `*.tfvars` and `secrets.yml`; `secret-read.key-files` covers the GitHub CLI's `hosts.yml` and coding agents' credential files. Paths are read from Glob and Grep inputs, `--include=` filters, and MCP inputs (`paths` arrays, `file://` URIs, `cmd` strings).
 
 ## [0.2.0] - 2026-12-19
 
