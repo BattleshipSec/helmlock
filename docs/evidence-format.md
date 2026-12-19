@@ -95,7 +95,7 @@ Version 1 bundles (no `findings` section, no `findings` section hash) still veri
 - With an expected key: the bundle was signed by that key.
 
 **It doesn't show:**
-- **That the device key belongs to whom you think,** unless you pass the key you expect (`--expect-key`). Get it out of band: the key id `helmlock evidence export` prints on the machine itself, or the key a team server pinned for the device when it first synced (`device_keys`, `docs/team-policy.md`).
+- **That the device key belongs to whom you think,** unless you pass the key you expect (`--expect-key`). Get it out of band: the key id `helmlock evidence export -o <file>` prints on the machine itself (it's also `signature.key_id` in any bundle you exported there yourself), or the key a team server pinned for the device when it first synced (`device_keys`, `docs/team-policy.md`).
 - **That the owner of the machine didn't rewrite and re-sign everything before exporting.** A key kept on the same machine can't prevent that (see the threat model). External witnesses are a later feature.
 - **The policy text behind a fingerprint.** Only fingerprints are included, since older policy texts aren't kept.
 

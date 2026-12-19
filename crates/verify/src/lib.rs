@@ -65,6 +65,15 @@ pub struct Report {
     pub sessions: Vec<String>,
 }
 
+/// Is `expected` shaped like something `--expect-key` accepts: a key id
+/// (16 hex digits), or a fingerprint or public key (64 hex digits)? Front
+/// ends reject anything else as bad usage, so a typo isn't reported as a
+/// signature by another key.
+pub fn expected_key_well_formed(expected: &str) -> bool {
+    let e = expected.trim();
+    matches!(e.len(), 16 | 64) && e.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Does `expected` name `key`? It may be the key id (16 hex digits), the
 /// full fingerprint (SHA-256 of the key, 64 hex digits) or the public key
 /// itself (64 hex digits). Case and surrounding whitespace don't matter.

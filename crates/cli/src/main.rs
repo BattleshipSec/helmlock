@@ -79,7 +79,8 @@ enum Command {
     /// Full-text search across all sessions, printed to the terminal.
     Search {
         /// Query, e.g. `id_rsa` or `tool:Bash path:.env risk:high`. Filters: tool:, kind:,
-        /// path:, risk:, project:, session:, after:, before: (see docs/api.md).
+        /// path:, surface:, class:, origin:, control:, risk:, project:, session:, after:,
+        /// before: (see docs/api.md).
         query: String,
         /// Maximum number of results.
         #[arg(long, default_value_t = 50)]
