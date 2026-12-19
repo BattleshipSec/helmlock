@@ -374,6 +374,19 @@ kinds = ["web_fetch", "shell_command"]
 first_seen = "domain"
 
 [[rule]]
+id = "network.first-contact"
+title = "First contact with a domain in this session"
+message = "Contacting a domain for the first time in this session is restricted by your helmlock policy."
+guidance = "Explain why you need this domain and ask the user before contacting it."
+severity = "info"
+controls = ["SOC2:CC6.6", "SOC2:CC7.2", "OWASP-ASI:ASI02"]
+explanation = "The agent contacts a domain it hasn't contacted earlier in this session. Unlike network.new-domain (flagged at import), this is checked before the action, so it can ask or block."
+kinds = ["web_fetch", "shell_command"]
+
+[rule.context]
+first_contact = { what = "domain", scope = "session" }
+
+[[rule]]
 id = "network.upload"
 title = "Data sent to a remote host"
 message = "Sending data to a remote host is restricted by your helmlock policy."

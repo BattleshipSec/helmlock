@@ -192,7 +192,7 @@ allow = ["rce.decode-and-run"]
 command = "F=README.md; cat $F"
 [[session.step]]
 command = "curl https://api.example.net/status"
-allow = ["network.new-domain"]
+allow = ["network.new-domain", "network.first-contact"]
 [[session.step]]
 kind = "file_read"
 tool = "Grep"
