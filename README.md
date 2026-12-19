@@ -1,16 +1,43 @@
-<p align="center"><img src="docs/assets/brand/helmlock-mark-on-night.svg" width="96" height="96" alt="helmlock logo"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/helmlock-lockup.svg">
+    <img src="docs/assets/brand/helmlock-lockup-light.svg" alt="helmlock" width="360">
+  </picture>
+</p>
 
-# helmlock
+<p align="center">
+  <strong>Security and audit for AI coding agents.</strong><br>
+  Prove what they did, flag what matters, explain why it happened.
+</p>
 
-**Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened.**
+<p align="center">
+  <a href="https://github.com/BattleshipSec/helmlock/actions/workflows/ci.yml"><img src="https://github.com/BattleshipSec/helmlock/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/helmlock"><img src="https://img.shields.io/npm/v/helmlock?color=7c5ce0&label=npm" alt="npm version"></a>
+  <a href="https://github.com/BattleshipSec/helmlock/releases/latest"><img src="https://img.shields.io/github/v/release/BattleshipSec/helmlock?color=7c5ce0" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-17142b" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-17142b" alt="Platforms: macOS, Linux, Windows">
+</p>
 
-[helmlock.dev](https://helmlock.dev) · [Docs](https://helmlock.dev/docs) · [Security](SECURITY.md)
+<p align="center">
+  <a href="https://helmlock.dev">Website</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="https://helmlock.dev/docs">Docs</a> ·
+  <a href="https://github.com/BattleshipSec/helmlock/releases">Releases</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
+
+```bash
+npx helmlock@latest demo
+```
 
 helmlock records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **0.2.0 is out.** Install: `npx helmlock@latest demo` · [release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.2.0)
+> **0.2.0 is out.** [Release notes](https://github.com/BattleshipSec/helmlock/releases/tag/v0.2.0) · other ways to install in the [Quickstart](#quickstart).
 
-![helmlock demo](docs/assets/demo.gif)
+<!-- Demo GIF: put the file at docs/assets/demo.gif, then replace this comment with:
+<p align="center"><img src="docs/assets/demo.gif" alt="helmlock demo: the security overview, then the replay of a risky session" width="900"></p>
+-->
 
 ## What it does
 
