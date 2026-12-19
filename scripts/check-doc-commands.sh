@@ -176,7 +176,7 @@ done < <(awk '
     }
     # The command table in README.md: the `...` spans of the first cell, as
     # usage (`[--flag X]`), so parse-checked only.
-    FILENAME ~ /README.md$/ && /^\| `/ {
+    FILENAME ~ /(README|cli)\.md$/ && /^\| `/ {
         row = $0
         gsub(/\\\|/, " ", row)
         split(row, cell, "|")

@@ -1,6 +1,6 @@
 # Bypass catalog: ways around helmlock, and what happens
 
-Known ways an agent, or something it starts, could get around helmlock's decisions. Each row gives the tier, the outcome and the test behind it. The tiers come from the threat model in [plan-phase-c.md](plan-phase-c.md):
+Known ways an agent, or something it starts, could get around helmlock's decisions. Each row gives the tier, the outcome and the test behind it. The tiers come from the threat model in [threat-model.md](threat-model.md):
 
 - **A:** the agent, through tool calls the hook sees.
 - **B:** same-user processes outside the hook path: a script the agent wrote and ran later, a background process, an agent without hooks, the user's own shell.

@@ -1,9 +1,9 @@
 //! Source adapters. Each adapter turns an agent's native records into
 //! [`Observation`]s in the unified event model.
 //!
-//! v0.1 ships `claude_code_transcripts` and `hook` (milestones 2 and 8).
-//! `codex` and `cursor` are documented stubs: implementing one means
-//! implementing [`SourceAdapter`] and registering it in [`all_adapters`].
+//! Adapters: Claude Code (transcripts and hook spool), Codex CLI, Gemini CLI,
+//! Cursor (CLI and IDE) and OTLP. A new one implements [`SourceAdapter`] and
+//! is registered in [`all_adapters`].
 #![forbid(unsafe_code)]
 
 pub mod adapters;

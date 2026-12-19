@@ -4,7 +4,6 @@
 
 - **Hooks only see what the agent reports.** helmlock decides on the tool calls an agent sends to its hooks. Anything that runs inside an allowed program (a test script, a build step) is invisible to it, and so is any agent feature that doesn't go through a hook ([docs/enforcement-coverage.md](enforcement-coverage.md), [bypass catalog](bypass-catalog.md)).
 - **If the hook crashes:** <!-- TODO(maintainer): confirm the onFailure behaviour on the real agents, then state it here. Documented design: open while every rule only observes; closed once a rule asks or blocks, where the agent has a switch for it (Claude Code and Codex `onFailure`, Cursor `failClosed`); Gemini CLI has no switch. --> see [docs/enforcement.md](enforcement.md#when-helmlock-itself-fails).
-- **Enforcement in Codex CLI, Cursor, Gemini CLI and Copilot CLI is beta:** the hook formats are implemented from each agent's documentation but not yet confirmed on the real agents.
 - **It isn't a sandbox.** It records, flags and can stop the actions its rules describe; it doesn't isolate the agent from your machine. Use a container or VM when you need isolation.
 
 ## Privacy and security

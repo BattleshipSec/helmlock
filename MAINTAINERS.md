@@ -41,11 +41,11 @@ Follow the checklists in [docs/PUBLIC_REPO_SAFETY.md](docs/PUBLIC_REPO_SAFETY.md
 
 - Secrets live only in GitHub → *Settings → Secrets and variables → Actions*, never in the repo, issues, logs or chat.
 - Use **fine-grained, least-privilege, expiring** tokens, scoped to a single repository or package. Prefer trusted publishing (OIDC) over long-lived registry tokens.
-- AI coding agents never receive registry tokens. A read-only `gh` token for reading CI inside the dev container is fine (see [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md)).
+- AI coding agents never receive registry tokens. A read-only `gh` token for reading CI inside the dev container is fine.
 
 ## Releases
 
-Only maintainers publish. The full procedure (accounts, secrets, tagging, verification) is in [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md). Each release needs green CI on `main`, an updated `CHANGELOG.md` and README, and a clean `scripts/check-public-safety.sh --history` before the tag is pushed.
+Only maintainers publish. The maintainers keep the full release procedure (accounts, secrets, tagging, verification). Each release needs green CI on `main`, an updated `CHANGELOG.md` and README, and a clean `scripts/check-public-safety.sh --history` before the tag is pushed.
 
 ## Security reports
 

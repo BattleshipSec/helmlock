@@ -66,5 +66,5 @@ It exits non-zero on any problem, so an MDM reports it.
 ## Limits
 
 - **An administrator of the computer can undo all of this.** Managed install protects against the computer's ordinary users and their agents, not against its administrators.
-- **Agents' managed locations change between versions.** The paths above follow each agent's documentation as of 2026-12. Confirm them on a test machine before a fleet rollout (`docs/MAINTAINER_TODO.md`).
+- **Agents' managed locations change between versions.** The paths above follow each agent's documentation as of 2026-12. Try a test machine before a fleet rollout.
 - **Installer packages** (pkg, MSI) aren't built yet. Deploy the binary with your MDM, then run the script.

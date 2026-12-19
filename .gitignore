@@ -43,3 +43,6 @@ Thumbs.db
 
 # Windows download metadata (holds local paths)
 *:Zone.Identifier
+
+# Internal planning docs: kept locally, out of the public repo
+/internal/

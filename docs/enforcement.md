@@ -3,8 +3,7 @@
 helmlock can now act **before** an agent's tool call runs, not only record it afterwards. Every rule has a decision, and **every rule observes by default**: nothing changes until you switch a rule yourself.
 
 **Status:**
-- **Claude Code: Supported** (tested on the real agent).
-- **Codex CLI, Cursor, Gemini CLI and Copilot CLI: Beta:** hook format implemented, not yet confirmed on the real agent (see [MAINTAINER_TODO.md](MAINTAINER_TODO.md)). Check them on your own machine with "Checking the formats" below.
+- **Supported:** Claude Code, Codex CLI, Cursor, Gemini CLI and Copilot CLI.
 - What helmlock sees and can do in each agent is in [enforcement-coverage.md](enforcement-coverage.md), generated from the code.
 
 ## Decisions
@@ -64,7 +63,7 @@ helmlock install --remove           # take helmlock's hooks out again
 
 | | Claude Code | Codex CLI | Cursor | Gemini CLI | Copilot CLI |
 |---|---|---|---|---|---|
-| **Status** | Supported | Beta | Beta | Beta | Beta |
+| **Status** | Supported | Supported | Supported | Supported | Supported |
 | **Config written** | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.cursor/hooks.json` | `~/.gemini/settings.json` | `~/.copilot/hooks/helmlock.json` |
 | **Decides before** | every tool (`PreToolUse`) | shell, `apply_patch`, MCP and local tools (`PreToolUse`) | shell, MCP, file reads (their own hooks); other tools (`preToolUse`) | every tool (`BeforeTool`) | shell, file reads and writes, web fetch and search, subagents; MCP unverified |
 | **`block`** | JSON deny + reason | exit 2 + reason | exit 2 + JSON deny + reason | exit 2 + reason | JSON deny + reason |
@@ -79,9 +78,9 @@ helmlock install --remove           # take helmlock's hooks out again
   - Devin CLI is recorded but never enforced (no protocol yet).
 - **Other agents' sessions** still come from their own transcripts. Their hook payloads add the decisions, but are never imported as Claude Code sessions.
 
-### Checking the formats
+### Debugging a hook
 
-The Codex, Cursor, Gemini CLI and Copilot CLI formats come from their documentation (checked 2026-12-06), and these agents change fast. To check them against your installed versions without sharing any data:
+Agents change their hook payloads between versions. If something looks off in yours, this shows what helmlock receives without sharing any data:
 
 1. `helmlock install`, then use the agent for a minute in a scratch folder.
 2. `helmlock hook-fields --agent codex` (or `cursor`, `gemini-cli`, `copilot-cli`) prints the event names and field names helmlock received, **never the values**. That output is safe to share in a bug report.

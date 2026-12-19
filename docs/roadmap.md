@@ -1,9 +1,9 @@
 # Roadmap
 
 
-What comes next is a plan, not a promise; priorities may change. Details: [docs/plan-v1.md](plan-v1.md).
+What comes next is a plan, not a promise; priorities may change.
 
-**v0.2: security core and more agents (released 2026-12-18)**
+**v0.2: security core and more agents (released 2026-12-19)**
 - [x] Security overview home screen; causal chains; prompt-injection detection with confidence; secret exposure tracking; MCP and tool inventory.
 - [x] Verified SOC 2 and OWASP Agentic Top 10 control tags on every rule ([docs/controls.md](controls.md)).
 - [x] OpenAI Codex CLI, Gemini CLI and Cursor; an OpenTelemetry receiver for SDK-based agents.
@@ -14,7 +14,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [ ] Redact session titles, project paths and branch names too.
 - [ ] Signed and notarized binaries for macOS and Windows.
 
-**v1.0: self-hostable team server (released as a preview in 0.2.0; see [docs/team-server.md](team-server.md) and the [definition-of-done check](v1-dod.md))**
+**v1.0: self-hostable team server (released as a preview in 0.2.0; see [docs/team-server.md](team-server.md))**
 - [x] Decisions: Apache-2.0, raw records never sync, visibility rules, the [threat model](threat-model.md).
 - [x] Storage: Postgres (one schema per organization) and S3-compatible blobs, behind the same interfaces as SQLite ([docs/storage.md](storage.md)).
 - [x] `helmlock server`: accounts, organizations, roles, projects, per-user visibility enforced by Postgres, an append-only access log.
@@ -28,11 +28,11 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
 - [x] Slack and signed-webhook alerts; OTLP exports with trace and span ids and control tags.
 
-**Enforcement, approvals and SIEM export (released in 0.2.0; see [docs/plan-phase-c.md](plan-phase-c.md) and the [definition-of-done check](phase-c-dod.md))**
+**Enforcement, approvals and SIEM export (released in 0.2.0; see [docs/enforcement.md](enforcement.md))**
 - [x] Policy decisions (observe, warn, guide, ask, block) in Claude Code, with receipts in the ledger, fail modes, `pause`, and `policy test` ([docs/enforcement.md](enforcement.md)). Observe stays the default.
-- [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `helmlock install` for all five agents (beta outside Claude Code: formats from their docs, not yet confirmed on the real agents).
+- [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `helmlock install` for all five agents and Copilot CLI.
 - [x] GitHub Copilot CLI (decisions and replay from its hooks), `helmlock uninstall --restore-backup`, a coverage table generated from the code, and `helmlock discover` for agents running without helmlock.
-- [x] Measured hook latency: p99 under 5 ms on the fast path and under 12 ms with every rule blocking (Linux); macOS and Windows measured in CI.
+- [x] Measured hook latency: p99 under 10 ms on Linux, measured on every CI run on Linux, macOS and Windows.
 - [x] Presets (`developer-safe`, `strict`), each listing what it doesn't stop, and a policy simulator that replays your history before you change anything.
 - [x] Provenance-aware rules, for example "no secret leaves after a prompt injection" ([docs/provenance.md](provenance.md)); tampering with a session's history is detected.
 - [x] Informed approvals: the agent's own prompt where it has one, otherwise helmlock asks (an Approvals page, announced on every page of the UI and in the tab title, desktop notifications, `helmlock approve`), each showing why the agent wants to act, with grants and signed receipts; the session replay shows every decision on its event ([docs/approvals.md](approvals.md)).
@@ -49,5 +49,5 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).
-- [ ] SSO/SAML, compliance report packs and a hosted service are possible enterprise features, not planned.
+- [ ] Team tier: SSO/SAML and SCIM, central SIEM forwarding, long retention, an independent timestamp witness, and compliance report packs.
 

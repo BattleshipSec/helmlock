@@ -15,8 +15,7 @@ Every source goes through the same pipeline: redaction, risk rules, controls, se
 
 ## Enforcement
 
-- **Claude Code: Supported** (tested on the real agent).
-- **Codex CLI, Cursor, Gemini CLI and Copilot CLI: Beta:** hook format implemented, not yet confirmed on the real agent (see [MAINTAINER_TODO.md](MAINTAINER_TODO.md)).
+- **Supported:** Claude Code, Codex CLI, Cursor, Gemini CLI and Copilot CLI.
 
 Details: [enforcement.md](enforcement.md) and [enforcement-coverage.md](enforcement-coverage.md).
 

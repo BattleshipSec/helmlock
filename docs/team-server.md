@@ -2,7 +2,7 @@
 
 `helmlock server` runs helmlock for a team: one place where an organization's owners and admins can review every developer's agent activity, and members can review their own and their projects'. It's the same binary and the same read API as the local app. The local app is unchanged and never needs an account.
 
-**Status: feature-complete for V1, not yet released** ([what was verified](v1-dod.md)).
+**Status: preview, released with 0.2.0.**
 
 - **Accounts and access:** accounts, organizations, roles and projects; per-user visibility enforced by Postgres; an append-only access log.
 - **Data protection:** encryption at rest of full content, and retention.

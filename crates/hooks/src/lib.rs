@@ -14,8 +14,8 @@
 //!   decision) is a typed line in the session spool, signed with the
 //!   checkpoint key for `ask` and `block`, then chained by the importer.
 //!
-//! Only Claude Code's protocol is implemented so far (C1b adds Codex,
-//! Cursor and Gemini CLI). See `docs/enforcement.md`.
+//! Protocols: Claude Code and Copilot CLI (`claude.rs`), Codex CLI, Cursor
+//! and Gemini CLI (`agents.rs`). See `docs/enforcement.md`.
 
 pub mod agents;
 pub mod approval;

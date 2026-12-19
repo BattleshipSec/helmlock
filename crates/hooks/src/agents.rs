@@ -1,10 +1,6 @@
-//! Hook protocols of Codex CLI, Cursor and Gemini CLI (Phase C, C1b), and
-//! identifying which agent really called (DECISIONS #133).
-//!
-//! From the official docs and source, checked 2026-12-06
-//! (`docs/research/phase-c.md` §1). **Not yet verified against captured
-//! payloads from the real agents** (a maintainer step in C1b): field names
-//! here follow the docs, and the parser is lenient where the docs are vague.
+//! Hook protocols of Codex CLI, Cursor and Gemini CLI, and identifying which
+//! agent really called (DECISIONS #133). The parsers are lenient where the
+//! agents' payloads vary between versions.
 //!
 //! Reply style, chosen for robustness (`docs/plan-phase-c.md`, "Hook
 //! protocol per agent"): exit code 2 with a non-empty reason on stderr to

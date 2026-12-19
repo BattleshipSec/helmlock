@@ -4,11 +4,13 @@ helmlock is a local-first flight recorder and session replay for AI coding agent
 
 ## Read these first, in order
 
+(Internal planning docs live in `internal/`, which is git-ignored: kept on the maintainer's machine, never in the public repo.)
+
 (`README.md` is the public front page. Keep it accurate: update it whenever behavior, commands or milestone status change.)
 
-0. **`docs/handoff.md`**: where Phase C stands, what's next, and the gotchas. Start here when resuming.
-1. **`docs/plan.md`**: the approved v0.1 plan, with all revisions folded in, and the milestone list.
-2. **`docs/status.md`**: what's done, what's next, transcript-format findings, gotchas, and open questions. Update it at the end of every milestone.
+0. **`internal/handoff.md`**: where Phase C stands, what's next, and the gotchas. Start here when resuming.
+1. **`internal/plan.md`**: the approved v0.1 plan, with all revisions folded in, and the milestone list.
+2. **`internal/status.md`**: what's done, what's next, transcript-format findings, gotchas, and open questions. Update it at the end of every milestone.
 3. **`DECISIONS.md`**: every decision made so far. Append to it; don't rewrite history.
 
 ## Hard rules
@@ -35,7 +37,7 @@ helmlock is a local-first flight recorder and session replay for AI coding agent
   2. `cargo clippy --workspace --all-targets -- -D warnings`
   3. `cargo test --workspace`
   4. `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`
-  5. update `README.md` (status, what works, commands, roadmap checkboxes) and `docs/status.md`
+  5. update `README.md` (status, what works, commands, roadmap checkboxes) and `internal/status.md`
   6. read `docs/PUBLIC_REPO_SAFETY.md`, then a local git commit with a clear message (`TZ=UTC`; the pre-commit hook must report clean)
 - When something isn't specified, choose the simpler and safer option and note it in `DECISIONS.md`.
 - The web package manager is **pnpm**, never npm. Dependency build scripts are blocked by default (`web/pnpm-workspace.yaml`).
@@ -48,7 +50,7 @@ helmlock is a local-first flight recorder and session replay for AI coding agent
 - `crates/server`: axum API, SSE, and the embedded UI.
 - `crates/cli`: the `helmlock` binary.
 - `web/`: React, TypeScript, Vite, Tailwind, shadcn conventions. Raw HTML rendering is banned by lint, because transcript content is hostile.
-- Docs: `docs/event-schema.md`, `docs/api.md`, `docs/dev-environment.md`, `DECISIONS.md`, `docs/RENAMING.md`, and `docs/MAINTAINER_TODO.md` (the user's release checklist: keep it current).
+- Docs: `docs/event-schema.md`, `docs/api.md`, `docs/dev-environment.md`, `DECISIONS.md`, `internal/RENAMING.md`, and `internal/MAINTAINER_TODO.md` (the user's release checklist: keep it current).
 
 ## Environment notes
 

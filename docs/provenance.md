@@ -152,4 +152,4 @@ The built-in rule `injection.followed` (high, heuristic) observes by default and
 - **Secrets in unknown formats** aren't fingerprinted. Neither is anything the detectors don't recognize.
 - **Before the first `helmlock import` or `up`,** "seen in an earlier session" lookups aren't available. Fingerprints within a session work from the first call.
 - **`helmlock policy test`** shows single-action rules only: it has no session to fold.
-- **Codex CLI, Cursor and Gemini CLI:** their tool outputs are read from their documented hook fields, which are still to be confirmed against the real agents (`helmlock hook-fields`).
+- **Codex CLI, Cursor and Gemini CLI:** their tool outputs are read from the agents' hook fields.

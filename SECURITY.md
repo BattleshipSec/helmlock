@@ -6,7 +6,7 @@ helmlock records everything a coding agent does, so it holds sensitive data (pro
 
 **Please don't open a public issue, discussion or pull request for a security problem.**
 
-Report it privately through GitHub instead: go to the repository's **Security** tab → **Report a vulnerability**. Only the maintainers can see the report, and we can work on a fix and an advisory with you there. If you can't use GitHub, email **security@helmlock.dev**.
+Report it privately through GitHub instead: go to the repository's **Security** tab → **Report a vulnerability**. Only the maintainers can see the report, and we can work on a fix and an advisory with you there.
 
 Please include:
 - what's affected (component, version or commit) and the impact;

@@ -14,7 +14,7 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 - The exit-code note moved from the replay's toolbar into a tooltip on each exit-code chip (keyboard-focusable).
 - The causal chain uses the Violet night theme's tokens instead of fixed colors.
 
-## [0.2.0] - 2026-12-18
+## [0.2.0] - 2026-12-19
 
 The first public release. 0.1.0 was never published, so 0.2.0 includes everything below.
 
@@ -46,7 +46,7 @@ The first public release. 0.1.0 was never published, so 0.2.0 includes everythin
 
 **Enforcement**
 - Every rule can `observe` (the default), `warn`, `guide`, `ask` or `block` before a tool runs, per rule in `rules.toml`. Each built-in rule tells the agent what to do instead.
-- Supported in Claude Code. In beta in Codex CLI, Cursor, Gemini CLI and Copilot CLI: the hook formats follow each agent's documentation but aren't yet confirmed on the real agents.
+- Supported in Claude Code, Codex CLI, Cursor, Gemini CLI and Copilot CLI.
 - `helmlock install` and `uninstall [--restore-backup]` for all five agents (backed up, idempotent, `--dry-run`).
 - Presets (`observe-everything`, `developer-safe`, `strict`, each listing what it doesn't stop), `helmlock policy set`, `policy test` and `policy simulate`, which replays your recorded history through a candidate policy with the hook's own logic.
 - Approvals: when a rule asks and the agent can't prompt, helmlock asks you instead, through an Approvals page, desktop notifications or `helmlock approve`, with grants for one call, the session or a time window.
@@ -71,7 +71,7 @@ The first public release. 0.1.0 was never published, so 0.2.0 includes everythin
 - `helmlock demo` (synthetic sessions in a throwaway folder) and `helmlock purge` (deletes only helmlock's own files, after confirmation).
 
 ### Changed
-- The project is named **helmlock** (helmlock.dev, github.com/BattleshipSec/helmlock); environment variables are `HELMLOCK_*`. Hook entries, data directories, database files and environment variables from its earlier working names keep working (with a one-line deprecation warning), and evidence bundles exported under them still verify ([docs/RENAMING.md](docs/RENAMING.md)).
+- The project is named **helmlock** (helmlock.dev, github.com/BattleshipSec/helmlock); environment variables are `HELMLOCK_*`. Hook entries, data directories, database files and environment variables from its earlier working names keep working (with a one-line deprecation warning), and evidence bundles exported under them still verify.
 - `helmlock setup claude-code` installs a synchronous pre-tool hook, so policy can act before a tool runs. Re-run it after upgrading.
 - First imports are about 18× faster.
 - References and placeholders (`${VAR}`, `<your-key>`, `os.environ[…]`) and names about a secret (`secret_name`, `password_hash`) are no longer reported as secrets. Existing data is re-redacted once on upgrade, and existing events are classified once.

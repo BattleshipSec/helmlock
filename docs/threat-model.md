@@ -133,10 +133,10 @@ The machine running `helmlock server`, or its database or bucket, is compromised
 - Local recording and the local UI keep working offline and without an account. `helmlock logout` stops syncing and doesn't delete local data.
 - Admins can see that a developer's sessions exist; what they can open depends on decision 3.
 
-## Open decisions (maintainer)
+## Decisions
 
-1. **Server license:** Apache-2.0 or AGPL-3.0 (`docs/license-decision.md`).
-2. **Raw records never sync** (recommended). The server can't show raw records or full outputs beyond the 4 KiB redacted previews, but it can't leak them either.
-3. **Visibility inside an org** (recommended): members see their own sessions and their projects' sessions; admins and owners see everything; every view is logged. The alternative is that everyone sees everything, which is simpler but less private for developers.
-4. **Master key location** (recommended): an environment variable or key file for V1, with KMS integration later. Without a master key, server-side encryption at rest adds little.
+1. **Server license:** Apache-2.0 (decided).
+2. **Raw records never sync** (decided). The server can't show raw records or full outputs beyond the 4 KiB redacted previews, but it can't leak them either.
+3. **Visibility inside an org** (decided): members see their own sessions and their projects' sessions; admins and owners see everything; every view is logged. The alternative is that everyone sees everything, which is simpler but less private for developers.
+4. **Master key location** (decided): an environment variable or key file for V1, with KMS integration later. Without a master key, server-side encryption at rest adds little.
 5. **Storage for small teams:** allow SQLite for single-node servers in addition to Postgres (recommended, and both tested), or Postgres only.

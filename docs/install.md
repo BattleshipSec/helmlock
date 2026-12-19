@@ -17,7 +17,18 @@ The [README](../README.md#install) lists the quick ways in. This page has the de
 
 Then run `helmlock demo` (synthetic data, a throwaway folder) or `helmlock` (your real sessions).
 
-## Docker (no toolchain installs)
+## Verify a download
+
+Every release archive carries a GitHub build attestation and a SHA-256 checksum:
+
+```bash
+gh attestation verify helmlock-x86_64-unknown-linux-gnu.tar.xz --repo BattleshipSec/helmlock
+sha256sum -c helmlock-x86_64-unknown-linux-gnu.tar.xz.sha256
+```
+
+The installers download the archive for your platform from the same release.
+
+## Dev container (builds from source, no local toolchain)
 
 Needs [Docker Desktop](https://www.docker.com/products/docker-desktop/), [VS Code](https://code.visualstudio.com) with the **Dev Containers** extension, and Git. Rust, Node and pnpm all live inside the container.
 
