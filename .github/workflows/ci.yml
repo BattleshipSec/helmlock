@@ -121,6 +121,10 @@ jobs:
         run: |
           cargo build -p helmlock --locked
           bash scripts/check-doc-commands.sh target/debug/helmlock
+      - name: End-to-end tests (tests/e2e)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: HELMLOCK_BIN=target/debug/helmlock bash tests/e2e/run-all.sh
       - name: Native install path (cargo install + run)
         shell: bash
         run: |
