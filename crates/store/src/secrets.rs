@@ -181,6 +181,84 @@ pub(crate) fn flow(db: &dyn Db, event_id: &str) -> Result<Option<SecretFlow>, Er
     }))
 }
 
+/// Where the causal chain says a secret an event sent was seen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChainSighting {
+    /// Detector kind, never the value.
+    pub kind: String,
+    /// The closest earlier sighting in the event's own session, or (if
+    /// there is none) the latest earlier one in another session.
+    pub event_id: String,
+    pub same_session: bool,
+    /// The other earlier sightings, oldest first (at most [`MAX_ALSO_SEEN`]).
+    pub also: Vec<String>,
+}
+
+/// Other sightings listed per secret in the chain.
+pub(crate) const MAX_ALSO_SEEN: usize = 20;
+
+/// For each secret `event_id` sent: the sighting the chain shows as "Secret
+/// seen here" and the others (see [`ChainSighting`]).
+pub(crate) fn chain_sightings(db: &dyn Db, event_id: &str) -> Result<Vec<ChainSighting>, Error> {
+    let Some(me) = db.query_one(
+        "SELECT ts, seq, session_id FROM events WHERE id = ?1",
+        &[event_id.into()],
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    let (ts, seq, session) = (me.int(0)?, me.int(1)?, me.text(2)?);
+    let mut out: Vec<ChainSighting> = Vec::new();
+    for sent in db.query(
+        "SELECT DISTINCT fingerprint, kind FROM secret_sightings WHERE event_id = ?1 AND direction = 'sent' ORDER BY fingerprint",
+        &[event_id.into()],
+    )? {
+        // Every earlier sighting, oldest first.
+        let seen: Vec<(String, bool)> = db
+            .query(
+                "SELECT seen.event_id, CASE WHEN e.session_id = ?4 THEN 1 ELSE 0 END
+                 FROM secret_sightings seen JOIN events e ON e.id = seen.event_id
+                 WHERE seen.fingerprint = ?1 AND seen.direction = 'seen' AND seen.event_id <> ?2
+                   AND (seen.ts < ?3 OR (seen.ts = ?3 AND e.session_id = ?4 AND e.seq < ?5))
+                 ORDER BY seen.ts, e.seq, seen.event_id",
+                &[sent.text(0)?.into(), event_id.into(), ts.into(), session.as_str().into(), seq.into()],
+            )?
+            .iter()
+            .map(|r| Ok((r.text(0)?, r.int(1)? != 0)))
+            .collect::<Result<_, Error>>()?;
+        let mut ids: Vec<(String, bool)> = Vec::new();
+        for s in seen {
+            if !ids.iter().any(|(id, _)| *id == s.0) {
+                ids.push(s);
+            }
+        }
+        let Some(pick) = ids
+            .iter()
+            .rposition(|(_, same)| *same)
+            .or_else(|| ids.len().checked_sub(1))
+        else {
+            continue;
+        };
+        let (primary, same_session) = ids.remove(pick);
+        let also: Vec<String> = ids
+            .into_iter()
+            .map(|(id, _)| id)
+            .rev()
+            .take(MAX_ALSO_SEEN)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        out.push(ChainSighting {
+            kind: sent.text(1)?,
+            event_id: primary,
+            same_session,
+            also,
+        });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

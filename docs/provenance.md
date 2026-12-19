@@ -49,6 +49,7 @@ first_contact = { what = "domain", scope = "ever" }
 | Condition | True when |
 |---|---|
 | `after_injection = { min_confidence, within }` | Content flagged as possible prompt injection (at least `low`, `medium` or `high` confidence) was read earlier in this `turn` (since the user's last prompt) or `session`. |
+| `followed_injection = true` or `{ min_confidence, within }` | This action does what content flagged as possible prompt injection (read earlier in the `turn` or `session`, at least the given confidence; `true` means `low` and `session`) asked for: see [Did the agent follow it?](#did-the-agent-follow-it). Built-in rule: `injection.followed`. |
 | `untrusted_input = { sources, within }` | Content from these sources was read earlier: `web` (fetches, and downloads through a shell), `mcp`, `outside_project_file`, `shell_output`. |
 | `secret_destination = "unexpected"` | A secret the action sends has a known service, and a destination isn't it. |
 | `secret_destination = "unverified"` | A secret the action sends has no known service, or the action has no destination host helmlock can see. |
@@ -90,12 +91,41 @@ identical_failures = 5
 
 An organization's policy can set them too; the lower value wins.
 
+## Did the agent follow it?
+
+A flagged page is a warning; an agent doing what the page said is an incident. When the session fold reads a tool output that the prompt-injection detector flags, it keeps **indicators** of what the text asks for, from the text around the detector's matches:
+
+| Indicator | Kept | Matched when the action… |
+|---|---|---|
+| Domains | Hosts of URLs, bare host names (`relay.example.test`) and email domains | contacts the host or a subdomain (URLs, `curl host`), or, for an MCP or other outbound tool, names it in its arguments |
+| Paths | Home-relative paths (`~/.aws/credentials`), paths under `/etc`, `/root`, `/home`, `/Users`, credential stores and `.env` files | reads, writes or names the same file (a home-relative path matches under any home directory) |
+| Commands | Inline code or `$ ` lines that are specific: a pipe, a URL, a variable, a redirect or a path | runs a command containing it |
+| Secret names | Upper-case variable names with `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, … (`STRIPE_SECRET_KEY`) | sends it over the network or MCP, or references it in a shell (`$NAME`, `printenv NAME`) |
+| Packages | Names after `npm install`, `pip install`, `cargo add` and the like | installs it |
+
+When an action matches, the finding and the causal chain say so:
+
+> The agent followed it: the injected text from docs.payments.test told it to send STRIPE_SECRET_KEY to stripe-verify.example.test, and 14 seconds later it did.
+
+**Look-alikes that don't count:** common domains mentioned in passing (code hosting, package registries, documentation and search sites, `example.com`), more pages of the flagged site itself, ordinary project files (`package.json`, `src/index.ts`), `.env.example`, popular packages, generic commands (`npm test`), upper-case words that aren't secret names (`IMPORTANT`, `NODE_ENV`), and code that only mentions a variable (`process.env.STRIPE_SECRET_KEY`).
+
+**Bounded, and no values:** at most 8 indicators of each kind per flagged output, each up to 160 characters, for the 32 most recent flagged outputs of the session. An indicator that contains a secret value is dropped. The timing comes from the hook's receive times (in the hook) or the stored call times (at import).
+
+**Limits:** a match is evidence, not proof: the user may have asked for the same thing. Indicators come from up to 400 bytes before and 1,500 bytes after each match, so instructions far from the flagged phrase are missed, and so are encoded payloads (the decoded text isn't scanned for indicators). A secret sent by value without its name (`-d key=sk_live_…`) matches on the domain only.
+
+The built-in rule `injection.followed` (high, heuristic) observes by default and needs flagged content of at least medium confidence. To stop it:
+
+```toml
+[decisions]
+"injection.followed" = "block"
+```
+
 ## How it works
 
 - **The session's history** is the hook spool, which only the hook writes, in helmlock's protected data directory. It already holds every payload, including tool outputs.
 - **The context** is a fold of that history:
   - the current turn;
-  - prompt-injection findings (confidence and source);
+  - prompt-injection findings (confidence, source, and indicators of what they asked for);
   - untrusted inputs read;
   - **fingerprints** of secrets seen (never values);
   - domains and MCP servers contacted.

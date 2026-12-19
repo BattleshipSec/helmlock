@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
+import { Switch } from "@/components/ui/Switch";
 import type { Severity } from "@/lib/api";
+import { useControlTags } from "@/lib/controlTags";
 import { controlLabel } from "@/lib/risk";
 import { cn } from "@/lib/utils";
 
@@ -57,9 +59,14 @@ export function RiskBadge({ severity, count }: { severity: Severity; count?: num
 }
 
 
-/** Control references a finding is evidence for. Wording: "relevant to", never "violation". */
+/**
+ * Control references a finding is evidence for. Wording: "relevant to", never
+ * "violation". Hidden unless the "Control tags" setting is on (always shown
+ * in the HTML export).
+ */
 export function ControlTags({ controls }: { controls?: string[] | null }) {
-  if (!controls?.length) return null;
+  const { show } = useControlTags();
+  if (!show || !controls?.length) return null;
   return (
     <span className="inline-flex flex-wrap gap-1" aria-label="Relevant controls">
       {controls.map((c) => (
@@ -82,4 +89,11 @@ export function HeuristicChip({ confidence }: { confidence?: string | null }) {
       {confidence ? `heuristic · ${confidence} confidence` : "heuristic"}
     </Chip>
   );
+}
+
+/** The "Control tags" setting (SOC 2, OWASP, ATLAS chips on findings). */
+export function ControlTagsToggle({ className }: { className?: string }) {
+  const { show, setShow } = useControlTags();
+  if (!setShow) return null;
+  return <Switch checked={show} onChange={setShow} label="Control tags" className={cn("text-[11px]", className)} />;
 }

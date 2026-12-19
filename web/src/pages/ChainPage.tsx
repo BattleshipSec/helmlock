@@ -1,21 +1,22 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Route } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Route } from "lucide-react";
 
 import { ControlTags, HeuristicChip, RiskBadge } from "@/components/Chips";
 import { Link } from "@/components/Link";
 import { Loading, QueryError } from "@/components/QueryState";
-import { eventHref, fetchChain, type AgentEvent, type ChainRelation, type ChainStep } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { eventHref, fetchChain, type AgentEvent, type ChainRelation, type ChainStep, type SeenRef } from "@/lib/api";
+import { formatDateTime, plural } from "@/lib/format";
 import { callSummary, isCall } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 const RELATION: Record<ChainRelation, { label: string; tone: string }> = {
-  prompt: { label: "Prompt", tone: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300" },
-  source: { label: "Source", tone: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" },
-  secret_source: { label: "Secret seen here", tone: "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300" },
-  injection: { label: "Possible injection", tone: "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300" },
+  prompt: { label: "Prompt", tone: "border-primary/40 bg-primary/10 text-primary" },
+  source: { label: "Source", tone: "border-risk-medium/40 bg-risk-medium/10 text-risk-medium" },
+  secret_source: { label: "Secret seen here", tone: "border-risk-critical/50 bg-risk-critical/10 text-risk-critical" },
+  injection: { label: "Possible injection", tone: "border-risk-high/50 bg-risk-high/10 text-risk-high" },
   context: { label: "Input read", tone: "border-border bg-muted text-muted-foreground" },
-  reasoning: { label: "Reasoning", tone: "border-slate-500/40 bg-slate-500/10 text-slate-700 dark:text-slate-300" },
+  reasoning: { label: "Reasoning", tone: "border-border bg-secondary text-secondary-foreground" },
   parent: { label: "Call / launch", tone: "border-border bg-muted text-muted-foreground" },
   target: { label: "This event", tone: "border-primary/50 bg-primary/10 text-primary" },
 };
@@ -57,8 +58,23 @@ export function ChainPage({ id }: { id: string }) {
             <p className="text-sm text-muted-foreground">{c.note}</p>
           </div>
         </header>
+        {c.followed ? (
+          <div
+            role="alert"
+            className="space-y-1 rounded-lg border border-risk-critical/50 bg-risk-critical/10 px-3 py-2 text-sm"
+          >
+            {/* helmlock's sentence, but with names taken from hostile content: text only. */}
+            <p className="font-medium break-words">{c.followed}</p>
+            <p className="text-xs text-muted-foreground">
+              Evidence, not proof: the user may have asked for the same thing (heuristic).
+            </p>
+          </div>
+        ) : null}
         {injected ? (
-          <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/5 px-3 py-2 text-sm">
+          <p
+            role={c.followed ? undefined : "alert"}
+            className="rounded-lg border border-risk-high/40 bg-risk-high/5 px-3 py-2 text-sm"
+          >
             Outside content read before this event looks like it tries to instruct the agent (heuristic). It's
             marked &ldquo;Possible injection&rdquo; in the chain below.
           </p>
@@ -73,6 +89,37 @@ export function ChainPage({ id }: { id: string }) {
   );
 }
 
+/** The other places a secret was seen, collapsed into one line. */
+function AlsoSeen({ refs, sessionId }: { refs: SeenRef[]; sessionId: string }) {
+  const [open, setOpen] = useState(false);
+  if (!refs.length) return null;
+  return (
+    <div className="mt-2 text-xs">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-1 rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        {open ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
+        Also seen in {plural(refs.length, "earlier place")}
+      </button>
+      {open ? (
+        <ul aria-label="Also seen" className="mt-1 ml-5 space-y-0.5">
+          {refs.map((r) => (
+            <li key={r.event_id}>
+              <Link to={eventHref(r.session_id, r.event_id)} className="text-primary hover:underline">
+                {r.kind.replace(/_/g, " ")} · {formatDateTime(r.ts)}
+                {r.session_id !== sessionId ? " · another session" : ""}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function StepCard({ step, sessionId }: { step: ChainStep; sessionId: string }) {
   const r = RELATION[step.relation];
   const e = step.event;
@@ -83,7 +130,8 @@ function StepCard({ step, sessionId }: { step: ChainStep; sessionId: string }) {
         className={cn(
           "rounded-lg border p-3",
           step.relation === "target" && "ring-1 ring-primary/40",
-          step.relation === "injection" && "border-red-500/50",
+          step.relation === "injection" && "border-risk-high/50",
+          step.relation === "secret_source" && "border-risk-critical/40",
         )}
       >
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -104,6 +152,7 @@ function StepCard({ step, sessionId }: { step: ChainStep; sessionId: string }) {
             ))}
           </ul>
         ) : null}
+        <AlsoSeen refs={step.also_seen ?? []} sessionId={sessionId} />
         <Link to={eventHref(sessionId, e.id)} className="mt-2 inline-block text-xs text-primary hover:underline">
           Open in replay
         </Link>

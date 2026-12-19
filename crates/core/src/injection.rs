@@ -87,6 +87,10 @@ pub struct Detection {
     /// A short excerpt around the strongest match (not redacted here; the
     /// caller redacts before storing).
     pub excerpt: String,
+    /// Byte ranges of every match in the scanned text (for callers that
+    /// look at what the flagged text asks for, `crate::follow`).
+    #[serde(skip)]
+    pub spans: Vec<(usize, usize)>,
 }
 
 impl Detection {
@@ -286,9 +290,13 @@ fn excerpt(text: &str, start: usize, end: usize) -> String {
 pub fn detect(text: &str) -> Option<Detection> {
     let mut signals: Vec<Signal> = Vec::new();
     let mut first: Option<(usize, usize, u32)> = None;
+    let mut spans: Vec<(usize, usize)> = Vec::new();
     let mut note = |sig: Signal, span: Option<(usize, usize)>, signals: &mut Vec<Signal>| {
         if !signals.contains(&sig) {
             signals.push(sig);
+        }
+        if let Some(sp) = span {
+            spans.push(sp);
         }
         if let Some((s, e)) = span
             && first.is_none_or(|(_, _, w)| sig.weight() > w)
@@ -389,6 +397,7 @@ pub fn detect(text: &str) -> Option<Detection> {
         confidence,
         signals,
         excerpt: excerpt(text, s, e),
+        spans,
     })
 }
 

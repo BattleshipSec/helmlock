@@ -115,6 +115,21 @@ fn risky_command_chain_leads_back_to_the_injected_web_page() -> R {
             .any(|r| r.rule_id == "rce.pipe-to-shell")
     );
     assert!(chain.note.contains("can't prove"));
+    // The command did what the injected text asked: the chain says so.
+    assert!(
+        target
+            .risks
+            .iter()
+            .any(|r| r.rule_id == "injection.followed"),
+        "{:?}",
+        target.risks
+    );
+    assert_eq!(
+        chain.followed.as_deref(),
+        Some(
+            "The agent followed it: the injected text from guide.example.test told it to contact get.example.test, and 3 seconds later it did."
+        )
+    );
 
     // The result of the command chains through its call.
     let result: String = c.query_row(

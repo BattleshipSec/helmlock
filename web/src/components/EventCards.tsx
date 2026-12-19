@@ -1,7 +1,7 @@
 // Timeline cards for the session replay. All transcript content is rendered as
 // text (or through the safe Markdown component), never as HTML.
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   Bot,
   Brain,
@@ -77,22 +77,53 @@ function OutputBlock({ event }: { event: AgentEvent }) {
   );
 }
 
+/**
+ * The exit code, with how it was obtained in a tooltip (hover or keyboard
+ * focus; Esc closes). Claude Code transcripts don't record exit codes, so
+ * most are best-effort.
+ */
 function ExitChip({ result }: { result: AgentEvent }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   if (result.exit_code == null) {
     return result.is_error ? <Chip tone="error">error</Chip> : null;
   }
   const how =
     result.exit_code_origin === "parsed_from_text"
-      ? "Parsed from the tool output text. Claude Code transcripts have no exit-code field, so this is best-effort."
+      ? "Exit code parsed from the tool output text. Claude Code transcripts don't record exit codes, so this is best-effort."
       : result.exit_code_origin === "inferred_success"
-        ? "No failure was reported, so success was assumed. Best-effort."
-        : "Reported by the source.";
+        ? "No failure was reported, so success was assumed. Claude Code transcripts don't record exit codes, so this is best-effort."
+        : "Exit code reported by the source.";
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") setOpen(false);
+  };
   return (
-    <span className="inline-flex items-center gap-1" title={how}>
-      <Chip tone={result.exit_code === 0 ? "ok" : "error"}>exit {result.exit_code}</Chip>
-      {result.exit_code_origin !== "reported" ? (
-        <span className="text-[10px] text-muted-foreground">best-effort</span>
-      ) : null}
+    <span className="relative inline-flex items-center gap-1">
+      <span
+        tabIndex={0}
+        aria-describedby={id}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKey}
+        className="inline-flex items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <Chip tone={result.exit_code === 0 ? "ok" : "error"}>exit {result.exit_code}</Chip>
+        {result.exit_code_origin !== "reported" ? (
+          <span className="text-[10px] text-muted-foreground">best-effort</span>
+        ) : null}
+      </span>
+      <span
+        id={id}
+        role="tooltip"
+        className={cn(
+          "absolute top-full right-0 z-50 mt-2 w-64 rounded-lg bg-popover px-3 py-2 text-left text-xs leading-relaxed font-normal text-popover-foreground shadow-lg ring-1 ring-border",
+          !open && "sr-only",
+        )}
+      >
+        {how}
+      </span>
     </span>
   );
 }
@@ -175,29 +206,35 @@ function PendingNote() {
 
 function Collapsible({
   header,
+  aside,
   children,
   defaultOpen,
 }: {
   header: ReactNode;
+  /** Shown next to the header, outside the toggle button (may be focusable). */
+  aside?: ReactNode;
   children: ReactNode;
   defaultOpen: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="min-w-0 flex-1">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full min-w-0 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        {open ? (
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-        )}
-        {header}
-      </button>
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          {open ? (
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          {header}
+        </button>
+        {aside}
+      </div>
       {open ? <div className="mt-2">{children}</div> : null}
     </div>
   );
@@ -215,7 +252,11 @@ function ToolCard({ call, result }: { call: AgentEvent; result: AgentEvent | nul
           <>
             <span className="shrink-0 text-sm font-medium">{toolLabel(call)}</span>
             <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{summary}</span>
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+          </>
+        }
+        aside={
+          <>
+            <span className="flex shrink-0 items-center gap-1.5 pl-2">
               {result ? <ExitChip result={result} /> : null}
               {result?.duration_ms != null ? (
                 <span className="text-[11px] text-muted-foreground tabular-nums">
@@ -401,8 +442,8 @@ export function TimelineItemView({ item, active = false }: { item: Item; active?
 
 const DECISION_TONE: Record<DecisionTone, string> = {
   block: "border-destructive/30 bg-destructive/5 [&_svg]:text-destructive",
-  ask: "border-amber-500/30 bg-amber-500/5 [&_svg]:text-amber-600 dark:[&_svg]:text-amber-400",
-  warn: "border-amber-500/30 bg-amber-500/5 [&_svg]:text-amber-600 dark:[&_svg]:text-amber-400",
+  ask: "border-risk-medium/30 bg-risk-medium/5 [&_svg]:text-risk-medium",
+  warn: "border-risk-medium/30 bg-risk-medium/5 [&_svg]:text-risk-medium",
   info: "border-border bg-muted/40 [&_svg]:text-muted-foreground",
 };
 
@@ -438,20 +479,67 @@ function DecisionNotes({ decisions }: { decisions: Decision[] }) {
   );
 }
 
-/** Why an item was flagged: one line per rule, always visible. */
-function RiskNotes({ risks }: { risks: RiskTag[] }) {
-  if (!risks.length) return null;
+function RiskLine({ risk }: { risk: RiskTag }) {
   return (
-    <ul className="mt-2 ml-10 space-y-1.5" aria-label="Risk findings">
-      {risks.map((r) => (
-        <li key={r.rule_id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-          <RiskBadge severity={r.severity} />
-          <span className="font-medium">{r.title}</span>
-          {r.heuristic ? <HeuristicChip confidence={r.confidence} /> : null}
-          <ControlTags controls={r.controls} />
-          <p className="w-full break-words text-muted-foreground">{r.explanation}</p>
+    <>
+      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <RiskBadge severity={risk.severity} />
+        <span className="font-medium">{risk.title}</span>
+        {risk.heuristic ? <HeuristicChip confidence={risk.confidence} /> : null}
+        <ControlTags controls={risk.controls} />
+      </p>
+      <p className="break-words text-muted-foreground">{risk.explanation}</p>
+    </>
+  );
+}
+
+/**
+ * Why an item was flagged, as one card: the most severe finding first, the
+ * other rules it matched under "Also matched" (collapsed).
+ */
+function RiskNotes({ risks }: { risks: RiskTag[] }) {
+  const [open, setOpen] = useState(false);
+  const [top, ...rest] = risks;
+  if (!top) return null;
+  return (
+    <ul className="mt-2 ml-10 space-y-1.5 rounded-lg border bg-card px-3 py-2 text-xs" aria-label="Risk findings">
+      <li className="space-y-0.5">
+        <RiskLine risk={top} />
+      </li>
+      {rest.length ? (
+        <li className="border-t pt-1.5">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            className="flex w-full min-w-0 flex-wrap items-center gap-1.5 rounded-md text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {open ? (
+              <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+            )}
+            <span className="font-medium">Also matched</span>
+            {open
+              ? null
+              : rest.map((r) => (
+                  <span key={r.rule_id} className="inline-flex min-w-0 items-center gap-1">
+                    <RiskBadge severity={r.severity} />
+                    <span className="truncate">{r.title}</span>
+                  </span>
+                ))}
+          </button>
+          {open ? (
+            <ul aria-label="Also matched" className="mt-1.5 space-y-1.5">
+              {rest.map((r) => (
+                <li key={r.rule_id} className="space-y-0.5">
+                  <RiskLine risk={r} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </li>
-      ))}
+      ) : null}
     </ul>
   );
 }
@@ -493,7 +581,7 @@ function DataChips({ call, result }: { call: AgentEvent; result: AgentEvent | nu
           className={cn(
             "rounded-full border px-2 py-0.5",
             c === "secret" || c === "credential" || c === "pii"
-              ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              ? "border-risk-medium/40 bg-risk-medium/10 text-risk-medium"
               : "text-muted-foreground",
           )}
           title="Kind of data"

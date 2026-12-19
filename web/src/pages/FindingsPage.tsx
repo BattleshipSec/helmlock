@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronRight, GitBranch, ShieldCheck, X } from "lucide-react";
 
-import { ControlTags, HeuristicChip, RiskBadge } from "@/components/Chips";
+import { ControlTags, ControlTagsToggle, HeuristicChip, RiskBadge } from "@/components/Chips";
 import { EmptyState } from "@/components/EmptyState";
 import { Link } from "@/components/Link";
 import { Loading, QueryError } from "@/components/QueryState";
@@ -105,6 +105,7 @@ export function FindingsPage() {
           onChange={set}
           onClear={filtered ? clear : null}
         />
+        <ControlTagsToggle />
         {filters.control && controls.data ? (
           <p className="max-w-3xl text-meta text-muted-foreground" role="note">
             {controls.data.disclaimer}

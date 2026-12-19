@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Clock, Coins, Cpu, Download, FolderGit2, GitBranch, Layers, Radio, ShieldAlert } from "lucide-react";
 
-import { Chip, RiskBadge } from "@/components/Chips";
+import { Chip, ControlTagsToggle, RiskBadge } from "@/components/Chips";
 import { EmptyState } from "@/components/EmptyState";
 import { TimelineItemView } from "@/components/EventCards";
 import { Loading, QueryError } from "@/components/QueryState";
@@ -261,7 +261,7 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
         <span>
           <kbd>j</kbd>/<kbd>k</kbd> step · <kbd>n</kbd>/<kbd>N</kbd> next/previous risky · <kbd>g</kbd>/<kbd>G</kbd> top/bottom
         </span>
-        <span className="ml-auto">Exit codes are best-effort: Claude Code transcripts don't record them.</span>
+        <ControlTagsToggle className="ml-auto" />
       </div>
       {events.isPending ? (
         <Loading label="Loading events…" />
