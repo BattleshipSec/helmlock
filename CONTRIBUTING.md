@@ -44,6 +44,8 @@ cargo test --workspace
 pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test
 ```
 
+If you changed a command or a doc example, also run `bash scripts/check-doc-commands.sh` (after `cargo build -p helmlock`): every `helmlock ...` example in the docs must work as written. If you touched a parser, run the robustness tests longer: `HELMLOCK_FUZZ_SECS=60 cargo test -p helmlock --test robustness`.
+
 Optionally, install the safety hooks in your clone. They run the same scan locally before each commit and push. See *How it is enforced* in [docs/PUBLIC_REPO_SAFETY.md](docs/PUBLIC_REPO_SAFETY.md).
 
 ## How we build things

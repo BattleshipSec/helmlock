@@ -242,8 +242,13 @@ pub(crate) fn timestamp(v: Option<&Value>) -> Option<TimestampMs> {
         Value::String(s) => helmlock_core::time::parse_rfc3339_ms(s),
         Value::Number(n) => {
             let x = n.as_i64()?;
-            // Seconds before ~2286 are below 1e10.
-            Some(if x < 10_000_000_000 { x * 1000 } else { x })
+            // Seconds before ~2286 are below 1e10. A negative number is no
+            // time an agent recorded (and `i64::MIN * 1000` overflows).
+            match x {
+                ..0 => None,
+                0..10_000_000_000 => Some(x * 1000),
+                _ => Some(x),
+            }
         }
         _ => None,
     }
@@ -294,6 +299,23 @@ pub(crate) fn dir_from_env(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // Found by the robustness test: `i64::MIN` seconds overflowed (a panic
+    // in debug builds, a garbage time in release).
+    #[test]
+    fn numeric_timestamps_at_the_edges() {
+        assert_eq!(timestamp(Some(&json!(i64::MIN))), None);
+        assert_eq!(timestamp(Some(&json!(-1))), None);
+        assert_eq!(
+            timestamp(Some(&json!(1_770_000_000))),
+            Some(1_770_000_000_000)
+        );
+        assert_eq!(
+            timestamp(Some(&json!(1_770_000_000_000_i64))),
+            Some(1_770_000_000_000)
+        );
+        assert_eq!(timestamp(Some(&json!(i64::MAX))), Some(i64::MAX));
+    }
 
     #[test]
     fn tool_kinds_across_agents() {

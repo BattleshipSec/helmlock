@@ -1,6 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// The default 1 s for findBy*/waitFor is shorter than the first render in a
+// test file can take on a loaded machine (a CI runner, or `cargo test`
+// running alongside), so tests failed now and then on timing alone. A longer
+// limit costs nothing when tests pass; it only waits longer on failure.
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

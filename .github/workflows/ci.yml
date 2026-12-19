@@ -116,6 +116,11 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: test
         run: cargo test --workspace --locked --no-fail-fast
+      - name: Docs examples work as written (scripts/check-doc-commands.sh)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo build -p helmlock --locked
+          bash scripts/check-doc-commands.sh target/debug/helmlock
       - name: Native install path (cargo install + run)
         shell: bash
         run: |
@@ -235,6 +240,23 @@ jobs:
     name: End-to-end (Playwright, Chromium)
     needs: web
     runs-on: ubuntu-latest
+    # For the team-server pages (web/e2e/pages.e2e.ts); disposable, like the
+    # postgres job's.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: helmlock
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: helmlock
+          POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U helmlock"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -267,6 +289,7 @@ jobs:
         working-directory: web
         env:
           HELMLOCK_BIN: ${{ github.workspace }}/target/debug/helmlock
+          HELMLOCK_E2E_PG_URL: host=localhost port=5432 user=helmlock dbname=helmlock
         run: pnpm e2e
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

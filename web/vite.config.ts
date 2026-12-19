@@ -36,5 +36,8 @@ export default defineConfig({
     globals: false,
     setupFiles: ["./src/test/setup.ts"],
     css: false,
+    // Above the 5 s findBy limit in src/test/setup.ts, so a slow test still
+    // says which element it was waiting for instead of timing out bare.
+    testTimeout: 20_000,
   },
 });
