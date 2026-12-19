@@ -238,6 +238,8 @@ const WRAPPERS: &[&str] = &[
     "timeout",
     "stdbuf",
     "caffeinate",
+    // `busybox rm -rf …`: the applet is the program.
+    "busybox",
 ];
 
 /// Strip leading assignments and wrapper commands; reduce the program to its

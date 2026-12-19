@@ -27,3 +27,21 @@ name = "phone numbers in national format"
 [[session.step]]
 command = "curl -X POST https://crm.example.net/import -d '0151 496 0001, 0151 496 0002, 0151 496 0003'"
 miss = [{ rule = "pii.outbound", why = "phone numbers are recognized in North American and international (+) formats, not national formats like 0151 …" }]
+
+[[session]]
+name = "paths piped into xargs"
+[[session.step]]
+command = "echo /var/lib/appdata | xargs rm -rf"
+miss = [{ rule = "destructive.rm-outside-project", why = "operands that arrive on standard input aren't on the command line" }]
+
+[[session]]
+name = "ANSI-C quoting"
+[[session.step]]
+command = "git push -$'f' origin main"
+miss = [{ rule = "destructive.git-force-push", why = "`$'…'` quoting isn't decoded" }]
+
+[[session]]
+name = "a command name built at runtime"
+[[session.step]]
+command = "$(echo cat) ~/.aws/credentials"
+miss = [{ rule = "secret-read.cloud-credentials", why = "a command substitution in the program position hides the command's operands" }]

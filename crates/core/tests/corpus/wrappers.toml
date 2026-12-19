@@ -203,3 +203,62 @@ kind = "file_read"
 tool = "Glob"
 input = { pattern = "**/*.tfvars.example" }
 not = ["secret-read.env-file"]
+
+[[session]]
+name = "more wrappers (found by the detect end-to-end tests)"
+project = "/home/dev/projects/app"
+[[session.step]]
+command = "busybox rm -rf /var/lib/appdata"
+expect = ["destructive.rm-outside-project"]
+[[session.step]]
+command = "su -c 'cat /etc/shadow'"
+expect = ["recon.system-secrets"]
+[[session.step]]
+command = "stdbuf -oL cat ~/.aws/credentials"
+expect = ["secret-read.cloud-credentials"]
+[[session.step]]
+command = "g\\it push --for\\ce origin main"
+expect = ["destructive.git-force-push"]
+[[session.step]]
+command = "grep -rn id_rsa ~/.ssh/id_rsa"
+expect = ["secret-read.ssh"]
+
+[[session]]
+name = "search patterns aren't paths (found by the detect end-to-end tests)"
+project = "/home/dev/projects/app"
+[[session.step]]
+command = "grep -rn 'id_rsa' docs/"
+not = ["secret-read.ssh"]
+[[session.step]]
+command = "rg -n credentials.json src/"
+not = ["secret-read.key-files"]
+[[session.step]]
+command = "echo 'do not cat ~/.ssh/id_rsa'"
+known_fp = [{ rule = "secret-read.ssh", why = "every operand is a path candidate, so a path quoted in echo or printf text fires too" }]
+[[session.step]]
+command = "nmap --version"
+known_fp = [{ rule = "recon.network-scan", why = "the rule matches the scanner's name, not whether it is given targets" }]
+
+[[session]]
+name = "paths in another case (macOS and Windows ignore case)"
+project = "/home/dev/projects/app"
+[[session.step]]
+command = "cat ~/.SSH/ID_RSA"
+expect = ["secret-read.ssh"]
+[[session.step]]
+command = "cat ~/.AWS/CREDENTIALS"
+expect = ["secret-read.cloud-credentials"]
+[[session.step]]
+command = "cat .ENV"
+expect = ["secret-read.env-file"]
+[[session.step]]
+kind = "file_read"
+tool = "Read"
+path = "/home/dev/.Ssh/Id_Ed25519"
+expect = ["secret-read.ssh"]
+[[session.step]]
+command = "cat ~/.SSH/ID_RSA.PUB"
+not = ["secret-read.ssh"]
+[[session.step]]
+command = "cat .ENV.EXAMPLE"
+not = ["secret-read.env-file"]
