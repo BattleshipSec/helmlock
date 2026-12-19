@@ -39,5 +39,5 @@ None of these formats is a documented API. The parsers are tolerant: unknown rec
   - Bubbles are read from `bubbleId:<chat>:<bubble>` rows (2026+) or the older inline `conversation` field.
   - The whole history is re-read when the database or its WAL changes. Repeats merge by id.
 - **Not done yet:**
-  - `helmlock setup` for the Codex, Gemini CLI and Cursor *hooks*; transcript import works without them.
   - Codex token usage.
+- **Hooks** for Codex CLI, Cursor, Gemini CLI and Copilot CLI come from `helmlock install` (`helmlock setup` is Claude Code's older entry point); transcript import works without them.
