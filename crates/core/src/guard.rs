@@ -361,9 +361,6 @@ fn utf16le(b: &[u8]) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
-/// Every simple command in `line`, looking inside shells and evaluators,
-/// plus base64 payloads piped to a shell (`echo … | base64 -d | sh`).
-/// `None` when the budget runs out or a payload can't be decoded.
 /// Most variables a line can assign that are filled in, and the longest
 /// value: inside the analysis budget.
 const MAX_VARS: usize = 64;
@@ -442,18 +439,55 @@ fn resolve_literal_vars(line: &str) -> Option<String> {
     (filled != line).then_some(filled)
 }
 
+/// One simple command found by [`unwrap`], with how deep it was nested
+/// (0: written directly on the line).
+#[derive(Debug, Clone)]
+pub(crate) struct Nested {
+    pub cmd: SimpleCommand,
+    pub depth: usize,
+}
+
+/// Every simple command [`unwrap`] found, and the code it decoded.
+#[derive(Debug, Default)]
+pub(crate) struct Unwrapped {
+    /// Inner commands come before the command that runs them.
+    pub commands: Vec<Nested>,
+    /// Code that isn't literally on the line: decoded payloads, and the line
+    /// with its literal variables filled in.
+    pub derived_lines: Vec<String>,
+    /// False when the budget ran out or a payload couldn't be decoded.
+    pub complete: bool,
+}
+
 fn unwrap_all(line: &str, flavor: Flavor) -> Option<Vec<SimpleCommand>> {
-    fn go(line: &str, flavor: Flavor, depth: usize, out: &mut Vec<SimpleCommand>) -> bool {
+    let u = unwrap(line, flavor, true);
+    u.complete
+        .then(|| u.commands.into_iter().map(|n| n.cmd).collect())
+}
+
+/// Every simple command in `line`, looking inside shells and evaluators
+/// (`bash -c`, `sh -lc`, `eval`, `powershell -Command` / `-EncodedCommand`,
+/// `cmd /c`, `iex`, `find -exec`), base64 payloads piped to a shell
+/// (`echo … | base64 -d | sh`) and literal variables the line assigns.
+/// Shared by self-protection, which needs the whole picture (`strict`: stop
+/// at the first gap), and the risk rules, which use whatever it found.
+pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
+    fn go(line: &str, flavor: Flavor, depth: usize, strict: bool, u: &mut Unwrapped) {
         if depth > MAX_DEPTH {
-            return false;
+            u.complete = false;
+            return;
         }
+        let stop = |u: &Unwrapped| strict && !u.complete;
         // `G=helm; B=lock; ${G}${B} pause`: variables the line assigns
         // literal values are filled in, and that version is checked too.
         if flavor == Flavor::Posix
             && let Some(filled) = resolve_literal_vars(line)
-            && !go(&filled, flavor, depth + 1, out)
         {
-            return false;
+            go(&filled, flavor, depth + 1, strict, u);
+            u.derived_lines.push(filled);
+            if stop(u) {
+                return;
+            }
         }
         let cmds = shell::split(line, flavor);
         // `echo <b64> | base64 -d | sh`: decode and analyze the payload.
@@ -480,16 +514,19 @@ fn unwrap_all(line: &str, flavor: Flavor) -> Option<Vec<SimpleCommand>> {
                 });
             match payload {
                 Some(p) => {
-                    if !go(&p, Flavor::Posix, depth + 1, out) {
-                        return false;
-                    }
+                    go(&p, Flavor::Posix, depth + 1, strict, u);
+                    u.derived_lines.push(p);
                 }
-                None => return false,
+                None => u.complete = false,
+            }
+            if stop(u) {
+                return;
             }
         }
         for c in cmds {
-            if out.len() >= MAX_COMMANDS {
-                return false;
+            if u.commands.len() >= MAX_COMMANDS {
+                u.complete = false;
+                return;
             }
             // xargs/find -exec run their tail as a command.
             let prog = c
@@ -508,28 +545,36 @@ fn unwrap_all(line: &str, flavor: Flavor) -> Option<Vec<SimpleCommand>> {
                     .take_while(|w| *w != ";" && *w != "+" && *w != "\\;")
                     .cloned()
                     .collect();
-                if !tail.is_empty() && !go(&tail.join(" "), flavor, depth + 1, out) {
-                    return false;
+                if !tail.is_empty() {
+                    go(&tail.join(" "), flavor, depth + 1, strict, u);
                 }
             }
-            if let Some((code, f)) = inner_code(&c) {
-                if !go(&code, f, depth + 1, out) {
-                    return false;
-                }
-            } else if matches!(prog.trim_end_matches(".exe"), "powershell" | "pwsh")
+            let encoded = matches!(prog.trim_end_matches(".exe"), "powershell" | "pwsh")
                 && c.words
                     .iter()
-                    .any(|w| w.to_ascii_lowercase().starts_with("-e"))
-            {
+                    .any(|w| w.to_ascii_lowercase().starts_with("-e"));
+            if let Some((code, f)) = inner_code(&c) {
+                go(&code, f, depth + 1, strict, u);
+                if encoded {
+                    // Decoded: not literally on the line.
+                    u.derived_lines.push(code);
+                }
+            } else if encoded {
                 // An encoded command we couldn't decode.
-                return false;
+                u.complete = false;
             }
-            out.push(c);
+            if stop(u) {
+                return;
+            }
+            u.commands.push(Nested { cmd: c, depth });
         }
-        true
     }
-    let mut out = Vec::new();
-    go(line, flavor, 0, &mut out).then_some(out)
+    let mut u = Unwrapped {
+        complete: true,
+        ..Unwrapped::default()
+    };
+    go(line, flavor, 0, strict, &mut u);
+    u
 }
 
 fn program(c: &SimpleCommand) -> String {

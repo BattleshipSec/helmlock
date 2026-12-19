@@ -126,7 +126,7 @@ target/release/examples/bench_hook --runs 300
 | Preset | What it does |
 |---|---|
 | `observe-everything` (default) | Every rule observes. helmlock records and flags, and never interrupts. |
-| `developer-safe` | Blocks reading SSH, cloud and key files, recursive deletes outside the project, and `exfil.secret-after-injection`. Asks before remote scripts, force pushes, publishes, and destructive database, disk or infrastructure commands. Guides the agent after a possible prompt injection. |
+| `developer-safe` | Blocks reading SSH, cloud and key files, recursive deletes outside the project, and `exfil.secret-after-injection`. Asks before reading `.env` files, remote scripts, force pushes, publishes, and destructive database, disk or infrastructure commands. Guides the agent after a possible prompt injection. |
 | `strict` | `developer-safe`, plus it asks before first contact with a domain, uploads, package installs, and edits to CI or agent configuration. Blocks sending a secret the agent saw. |
 
 ```bash
