@@ -92,7 +92,7 @@ function LogBadge() {
   if (v.isPending) {
     [state, text, detail] = ["checking", "…", "Verifying the log…"];
   } else if (v.isError) {
-    [state, text, detail] = ["unknown", "?", "Couldn't verify the log. Run helmlock verify in a terminal."];
+    [state, text, detail] = ["unknown", "unknown", "Couldn't verify the log. Run helmlock verify in a terminal."];
   } else if (v.data.ok) {
     state = "intact";
     text = "Intact";
@@ -159,7 +159,7 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
         >
           {status.tone === "alert" ? <ShieldAlert /> : <ShieldCheck />}
         </span>
-        <p className="min-w-0 flex-1 text-lg font-medium" role="status">
+        <p className="min-w-0 grow basis-52 text-lg font-medium" role="status">
           {status.text}
         </p>
         {status.tone === "alert" ? (
@@ -183,8 +183,13 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
             >
               <span className="flex items-center gap-2 text-meta font-medium text-muted-foreground capitalize">
                 <span className={cn("size-2 rounded-full", DOT[sev])} aria-hidden />
-                {sev}
-                <span className="sr-only">: </span>
+                {/* The colon is for screen readers ("critical: 4"). Inline and
+                    zero-size rather than sr-only: an absolutely positioned
+                    span makes Chromium read "critical : 4". */}
+                <span>
+                  {sev}
+                  <span className="text-[0px] leading-none">:</span>
+                </span>
               </span>
               <span className={cn("mt-1 block text-2xl font-semibold tabular-nums", n === 0 && "text-muted-foreground/60")}>
                 {n}
@@ -283,12 +288,13 @@ function TopFinding({ item, agent, project }: { item: RiskItem; agent: string | 
       <Link
         to={eventHref(item.session_id, item.event_id)}
         title="Open in replay"
-        className="group flex items-center gap-4 px-5 py-3.5 outline-none hover:bg-muted/50 focus-visible:bg-muted"
+        className="group flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3.5 outline-none hover:bg-muted/50 focus-visible:bg-muted sm:flex-nowrap sm:px-5"
       >
-        <span className="w-20 shrink-0">
+        {/* Phones: the badge sits above the sentence, which gets the full width. */}
+        <span className="shrink-0 sm:w-20">
           <RiskBadge severity={item.risk.severity} />
         </span>
-        <span className="block min-w-0 flex-1 text-sm">
+        <span className="block min-w-0 grow basis-full text-sm sm:basis-0">
           {findingSentence(item, { agent, project })}
           {item.risk.heuristic ? (
             <span className="ml-2 align-middle">
@@ -300,7 +306,7 @@ function TopFinding({ item, agent, project }: { item: RiskItem; agent: string | 
           </span>
         </span>
         <ChevronRight
-          className="size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+          className="hidden size-4 shrink-0 text-muted-foreground/60 transition-transform sm:block group-hover:translate-x-0.5 group-hover:text-foreground"
           aria-hidden
         />
       </Link>

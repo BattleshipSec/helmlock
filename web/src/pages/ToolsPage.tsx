@@ -19,7 +19,7 @@ export function ToolsPage() {
   const page = (body: ReactNode) => (
     <PageBody>
       <PageHeader
-        title="Tools and MCP servers"
+        title="Tools & MCP servers"
         description="Everything your agents could call, when it first appeared, and whether its description changed since."
       />
       {body}

@@ -73,19 +73,23 @@ function FileRow({
               className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
               aria-hidden
             />
-            {project ? <Chip title={`Project: ${project}`}>{project}</Chip> : null}
+            {project ? (
+              <Chip title={`Project: ${project}`} className="max-sm:hidden">
+                {project}
+              </Chip>
+            ) : null}
             <span className="truncate font-mono text-xs" title={f.path}>
               {project ? rel : tildePath(f.path)}
             </span>
           </button>
         </Td>
-        <Td className="w-24">
+        <Td className="sm:w-24">
           <RiskBadge severity={f.risk_max} />
         </Td>
         <Td className="text-right tabular-nums">{f.touches}</Td>
         <Td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">{f.edits}</Td>
         <Td className="hidden text-right text-muted-foreground tabular-nums md:table-cell">{f.sessions}</Td>
-        <Td className="text-right whitespace-nowrap text-muted-foreground tabular-nums">
+        <Td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
           <span title={formatDateTime(f.last_ts)}>{relativeTime(f.last_ts)}</span>
         </Td>
       </tr>
@@ -145,7 +149,7 @@ export function FilesPage() {
               <Th className="text-right">Touches</Th>
               <Th className="hidden text-right sm:table-cell">Edits</Th>
               <Th className="hidden text-right md:table-cell">Sessions</Th>
-              <Th className="text-right">Last touched</Th>
+              <Th className="hidden text-right sm:table-cell">Last touched</Th>
             </tr>
           </thead>
           <tbody>
