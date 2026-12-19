@@ -103,7 +103,10 @@ fn unauthenticated_requests_are_refused() -> R {
 
         let page = send(&app, get("/").body(Body::empty())?).await?;
         assert_eq!(page.status(), StatusCode::UNAUTHORIZED);
-        assert!(body_text(page).await?.contains("sign-in link"));
+        let text = body_text(page).await?;
+        assert!(text.contains("printed in your terminal"));
+        assert!(text.contains("/auth?t="));
+        assert!(text.contains("--no-open"));
 
         for bad in [
             "/auth",

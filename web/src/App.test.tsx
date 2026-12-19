@@ -27,7 +27,9 @@ describe("App shell", () => {
   it("asks for the sign-in link on 401", async () => {
     mockApi({ "/api/v1/sessions": () => ({ status: 401 }) });
     renderApp("/sessions");
-    expect(await screen.findByRole("heading", { name: /sign-in link needed/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /open the link from your terminal/i })).toBeInTheDocument();
+    expect(screen.getByText("/auth?t=")).toBeInTheDocument();
+    expect(screen.getByText("--no-open")).toBeInTheDocument();
   });
 
   it("groups the sidebar by purpose and marks the current page", async () => {
