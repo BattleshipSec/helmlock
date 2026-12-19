@@ -168,10 +168,19 @@ pub fn run(
         .iter()
         .filter(|s| s.status == FileStatus::Changed)
         .count();
+    // Low findings are counted on their own so none is invisible.
+    let low = scanned
+        .iter()
+        .flat_map(|s| &s.findings)
+        .filter(|f| f.severity == Severity::Low)
+        .count();
     println!(
-        "{} extension file(s) scanned: {flagged} flagged, {new} new, {changed} changed since the last scan.",
+        "{} extension file(s) scanned: {flagged} flagged, {low} low, {new} new, {changed} changed since the last scan.",
         scanned.len()
     );
+    if low > 0 && !all {
+        println!("Low findings are hidden: run with --all to see them.");
+    }
     for s in &scanned {
         let risky: Vec<&Finding> = s
             .findings

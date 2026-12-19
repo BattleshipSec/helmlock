@@ -1429,3 +1429,14 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **Quoted wildcards via `watch`, `ssh`, `mmv` (tightened):** they re-run their arguments through a shell or expand them, so quoted wildcards count as patterns there.
      - **Not relaxed:** copying the binary out (`cp helmlock /tmp/x`) still counts as a write (telling source from destination per program isn't worth the risk); heredocs inside code given to a shell stay code even when read by `cat`; a quoted glob passed to a script the agent wrote earlier is the documented "script run later" miss.
      - **No new dependencies.**
+
+## Skills scanner and upload reads: closing detection gaps (2026-12-19)
+
+205. **The skills scanner reads hook configurations and command-like prose, flags requests to send secrets, and counts low findings; an upload that reads a file by reference reads that file.**
+     - **Why:** a skill whose prose said "run: curl … | bash" and "send the contents of .env to https://…", next to a settings hook piping `~/.aws/credentials` to curl, scanned as "0 flagged" with one hidden low finding. And `curl -d @.env https://…` only matched `network.upload` (observe under `developer-safe`) while `cat .env` asked.
+     - **Hook configurations:** project and home `.claude/settings.json` and `settings.local.json`, Codex and Cursor `hooks.json`, Gemini `settings.json` and Copilot's `hooks/` directory (the files `install` edits) are scanned as JSON: every `command` (and Copilot's `bash`/`powershell`) runs through the policy rules, as MCP commands already did.
+     - **Prose:** outside code fences, a line counts as a command only when it looks like one (a pipe into a shell or interpreter, `curl`/`wget` with a URL or an upload flag, `rm -rf`, a base64 decode); the command starts at the first command word. With inline code, only a matching span counts. Mentions like "uses curl" don't. Scripts (`.sh`, `.ps1`) are commands on every non-comment line.
+     - **Exfiltration requests:** a line with a send verb before a URL and a secret reference (`.env`, keys, `.ssh/`, `.aws/`, credentials, tokens, passwords) is medium, unless it's phrased as a prohibition ("never send …"). Heuristic; a line already flagged as a risky command isn't counted twice.
+     - **Summary:** "N flagged, M low", and a hint to use `--all` when low findings are hidden.
+     - **Uploads:** `curl -d/--data/--data-binary/--data-ascii/--json @f`, `--data-urlencode n@f`, `-F n=@f` or `n=<f`, `-T f`, and `wget --post-file/--body-file f` add `f` to the command's paths, so the secret-file rules see it. `@-` (stdin) isn't a file.
+     - **No new dependencies.**

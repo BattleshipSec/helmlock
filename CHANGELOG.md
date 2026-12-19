@@ -35,6 +35,8 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 - **A crash in the hook outside the decision** fails closed when your policy asks or blocks anywhere (the `[fail]` mode, as for a decision that crashed). It used to always let the action run. With every rule observing, it still never stops the agent.
 
 ### Fixed
+- The skills scanner checks the agents' hook configurations: project and home `.claude/settings.json` and `settings.local.json`, Codex and Cursor `hooks.json`, Gemini `settings.json`, and Copilot `hooks/`. Every hook command runs through the policy rules. It also checks command-like lines in skill prose (a pipe into a shell, `curl`/`wget` with a URL, `rm -rf`, a base64 decode) and every line of skill scripts. Text asking to send a secret file or credential to a URL is flagged as at least medium. The text summary counts low findings separately ("0 flagged, 1 low"), so no finding is invisible.
+- Reading a secret file by reference in an upload (`curl -d @.env`, `--data-binary @f`, `-F name=@f`, `-T f`, `wget --post-file=f`) counts as reading that file, so `developer-safe` asks, as it does for `cat .env`.
 - `bypass.no-verify` matches `git commit -n` (not `git push -n`, a dry run), and a commit message in quotes before `--no-verify` no longer hides it.
 - `network.upload` matches when the data flag comes first (`curl -d @file https://…`, `curl --data-binary @f url`).
 - Secret files: `secret-read.env-file` covers `.envrc`, `*.tfvars` and `secrets.yml`; `secret-read.key-files` covers the GitHub CLI's `hosts.yml` and coding agents' credential files. Paths are read from Glob and Grep inputs, `--include=` filters, and MCP inputs (`paths` arrays, `file://` URIs, `cmd` strings).

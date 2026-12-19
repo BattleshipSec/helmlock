@@ -24,7 +24,7 @@
 | `uninstall [--agent X] [--restore-backup]` | Take helmlock's hooks out again; `--restore-backup` puts back the file as it was before install, if it hasn't changed since. |
 | `coverage [--markdown\|--json]` | What helmlock sees and can do in each agent ([docs/enforcement-coverage.md](enforcement-coverage.md)). |
 | `discover [--json]` | AI agents on this machine, which are running, their MCP servers, and whether helmlock's hooks are in place (read-only). |
-| `skills [--project DIR] [--json] [--all]` | Scan the agent extensions on this machine and in a project (skills, slash commands, subagents, plugins, Cursor rules, MCP configurations) for risky commands, obfuscation and injection-like text, and list what's new or changed since the last scan (read-only, no network). |
+| `skills [--project DIR] [--json] [--all]` | Scan the agent extensions on this machine and in a project (skills, slash commands, subagents, plugins, Cursor rules, MCP and hook configurations) for risky commands (in code, prose and hook settings), requests to send secrets, obfuscation and injection-like text, and list what's new or changed since the last scan (read-only, no network). |
 | `evidence export --session ID\|--days N` / `evidence verify FILE` | A signed evidence bundle, verifiable offline with `helmlock-verify` or `crates/verify/verify.html` ([docs/evidence-format.md](evidence-format.md)). |
 | `canary add [--kind aws\|env\|ssh\|npm] [--path P]` / `canary list` / `canary remove ID` | Write a decoy credential file (never over an existing one): reading or sending it is a critical finding. `remove` deletes the file only if it is unchanged. |
 | `hook-fields [--agent X]` | List the event and field names (never values) helmlock received from an agent's hooks; safe to share. |
