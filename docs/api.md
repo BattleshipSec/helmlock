@@ -6,7 +6,7 @@
 
 1. On start, `helmlock` prints a sign-in link, `http://127.0.0.1:<port>/auth?t=<token>`. The token is 256 random bits, new on every launch.
 2. `GET /auth?t=<token>` sets the cookie `helmlock_<port>` (a separate random value; `HttpOnly; SameSite=Strict; Path=/`) and redirects to `/`, which removes the token from the address bar. The link stays valid until the process exits.
-3. Every other path needs that cookie. Without it, `/api/*` returns `401 {"error":"unauthorized"}` and pages return a short HTML explanation.
+3. Every other path needs that cookie. Without it, `/api/*` returns `401 {"error":"unauthorized"}` and pages return a short HTML explanation (also `401`). A wrong or missing token on `/auth` gets the same page and no cookie.
 4. On every request, including `/auth`:
    - `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>`, otherwise `403`. This defeats DNS rebinding.
    - If `Origin` is present, it must be `http://127.0.0.1:<port>` or `http://localhost:<port>`. `Sec-Fetch-Site: cross-site` is refused. Both return `403`.
@@ -20,6 +20,7 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 | Endpoint | Returns |
 |---|---|
 | `GET /api/v1/meta` | `{name, version, api}` |
+| `GET /api/v1/me` | `{"mode": "local"}`: the UI's mode probe (the team server answers it with the signed-in account, below). |
 | `GET /api/v1/sessions?limit&offset` | `{sessions: [Session]}`, most recent first. `limit` defaults to 1000 (max 10000). |
 | `GET /api/v1/sessions/{id}` | `Session`, or `404` |
 | `GET /api/v1/sessions/{id}/events?limit&offset` | `{events: [Event], total, next_offset}` in display order `(ts, seq)`. `limit` defaults to 10000 (max 50000). `404` if the session doesn't exist. |
@@ -35,6 +36,8 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 - A tool call and its `tool_result` share `tool_use_id`, and the result's `parent_id` is the call's `id`.
 - Kinds and fields are described in `docs/event-schema.md`. Timestamps are ms since the epoch (UTC).
 
+Errors: a missing session, event or other resource is `404 {"error": "not found"}`, and so is an unknown `/api/…` path. A query parameter of the wrong type (`limit=abc`) or a missing required one is `400` with a plain-text explanation; handlers that validate values themselves answer `400 {"error"}`. `limit` is clamped to `1…max`, and a negative `offset` counts as `0`.
+
 The UI is served from the same origin. Unknown extension-less paths return `index.html` (client-side routes). A build without `web/dist` serves a short "UI not built" page instead.
 
 ## Search, risks, files and live updates
@@ -42,15 +45,15 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
 | Endpoint | Returns |
 |---|---|
 | `GET /api/v1/search?q=&limit&offset` | `{hits: [Hit], more}`, newest first. `limit` defaults to 100 (max 1000). A malformed query gets `400 {"error": "<what to fix>"}`. |
-| `GET /api/v1/risks?rule=&min=&control=&limit&offset` | `{items: [RiskItem]}`, newest first. `rule` is a rule-id prefix; `min` is a minimum severity (`info` … `critical`); `control` is a control reference (`SOC2:CC8.1`) or a whole framework (`SOC2`). |
+| `GET /api/v1/risks?rule=&min=&control=&limit&offset` | `{items: [RiskItem]}`, newest first. `rule` is a rule-id prefix; `min` is a minimum severity (`info` … `critical`; any other value is ignored); `control` is a control reference (`SOC2:CC8.1`) or a whole framework (`SOC2`). `limit` defaults to 200 (max 5000). |
 | `GET /api/v1/controls` | `{disclaimer, frameworks: [{id, name, url, verified, controls: [{control, id, title, url, findings, events, rules[], max_severity, last_ts}]}], custom: [...]}`: the control catalog with finding counts. Custom framework references from user rules are listed under `custom`. |
-| `GET /api/v1/overview?days=30` | The security overview (home screen) for the last `days` days (`0` = all time; default 30): `{since, sessions, sessions_with_findings, events, by_severity, risky, secrets, injection, new_domains[], new_mcp_servers[], ledger{records, checkpoints, last_checkpoint_at, uncovered}}`. `risky`/`secrets`/`injection` are `{count, sessions, latest: [RiskItem]}`; first-seen entries are `{kind, value, first_seen, event_id, session_id, session_title}`. |
-| `GET /api/v1/verify` | Verifies the ledger now (the same checks as `helmlock verify`; read-only, can take a while on large histories): `{ok, records, blobs_checked, checkpoints, uncovered, last_checkpoint_at, problem}`. |
+| `GET /api/v1/overview?days=30` | The security overview (home screen) for the last `days` days (`0` = all time; default 30): `{since, sessions, sessions_with_findings, events, by_severity, risky, secrets, secret_exposures, injection, new_domains[], new_mcp_servers[], ledger{records, checkpoints, last_checkpoint_at, uncovered}}`. `sessions` and `events` are all-time totals; everything else is for the window. `risky`/`secrets`/`secret_exposures`/`injection` are `{count, sessions, latest: [RiskItem]}` (high and critical findings, `secret-read.*`, `secret-exposure.*`, `injection.*`); first-seen entries are `{kind, value, first_seen, event_id, session_id, session_title}`. |
+| `GET /api/v1/verify` | Verifies the ledger now (the same checks as `helmlock verify`; read-only, can take a while on large histories): `{ok, records, blobs_checked, blobs_pruned, checkpoints, uncovered, last_checkpoint_at, problem}`. |
 | `GET /api/v1/events/{id}/chain` | The causal chain of an event: `{session_id, event_id, note, steps: [{relation, why, event: Event}]}`, oldest first, ending with the event itself. `relation` is `prompt` (the turn's prompt), `context` (a tool result read earlier in the turn), `injection` (one flagged as possible prompt injection, in this or an earlier turn), `source` (the request that brought flagged content in), `reasoning`, `parent` (a result's call or a subagent's launch), `secret_source` (the closest earlier place in the same session where the agent saw a secret the event sends, else the latest one in an earlier session; its other sightings are in `also_seen: [{event_id, session_id, ts, kind}]`, oldest first, at most 20) or `target`. `followed`, when present, is the evidence sentence of a finding on the event (or its call) whose action did what flagged content asked for ("The agent followed it: …", `injection.followed` or any rule with `followed_injection`). `404` if the event doesn't exist. |
 | `GET /api/v1/inventory` | `{servers: [{agent, server, version, first_seen, last_seen, first_event_id}], tools: [{agent, server, name, uses, description, first_seen, last_seen, changed_at}], changes: [{ts, agent, server, tool, change, old_value, new_value, event_id, session_id}]}`. `server` is `""` for built-in tools. Descriptions are redacted and truncated; render them as text. See `docs/inventory.md`. |
 | `GET /api/v1/risks/summary` | `{rules: [{rule_id, title, severity, count, last_ts, owasp_id, heuristic, controls[]}]}`, most severe and most frequent first. |
-| `GET /api/v1/files?q=&sort=recent&limit&offset` | `{files: [{path, touches, edits, reads, sessions, last_ts, risk_max}]}`, most touched first (or most recent with `sort=recent`). `q` filters by path substring. `risk_max` is the most severe finding on any event that touched the file (`none` if there are none). |
-| `GET /api/v1/files/touches?path=` | `{touches: [{event_id, session_id, session_title, ts, op}]}`, newest first. |
+| `GET /api/v1/files?q=&sort=recent&limit&offset` | `{files: [{path, touches, edits, reads, sessions, last_ts, risk_max}]}`, most touched first (or most recent with `sort=recent`). `limit` defaults to 500 (max 10000). `q` filters by path substring. `risk_max` is the most severe finding on any event that touched the file (`none` if there are none). |
+| `GET /api/v1/files/touches?path=` | `{touches: [{event_id, session_id, session_title, ts, op}]}`, newest first (`limit` defaults to 500, max 5000). Without `path`, `400 {"error"}`. |
 | `GET /api/v1/stream` | Server-Sent Events: `ready` on connect, then `change` whenever stored data changes (new events, tags or sessions). The data is an opaque change token. Refetch on `change`. |
 
 **Hit:** `event_id, session_id, ts, kind, tool_name, risk_max, session_title, project_path, snippet[{text, hit}]`. `hit: true` marks matched text. Render segments as text; there is no markup anywhere.
@@ -93,7 +96,7 @@ What helmlock itself decided, from the receipts the importer stores. Local mode 
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/v1/simulate?rule=ID&decision=block&days=30` | What that rule would have done at that decision on the last `days` days (default 30) of recorded history: `{rule_id, decision, days, events, actions, sessions, projects, examples: [{session_id, event_id, ts, kind, summary}], snippet, command}`. `snippet` and `command` show how to apply it; the API never changes policy. `404` on the team server. |
+| `GET /api/v1/simulate?rule=ID&decision=block&days=30` | What that rule would have done at that decision on the last `days` days (default 30) of recorded history: `{rule_id, decision, days, events, actions, sessions, projects, examples: [{session_id, event_id, ts, kind, summary}], snippet, command}`. `snippet` and `command` show how to apply it; the API never changes policy. `rule` and `decision` are required; an unknown rule or decision is `400 {"error"}`. `404` on the team server. |
 
 ## Export
 
@@ -122,6 +125,7 @@ The team server (`docs/team-server.md`) serves the same read endpoints. Each req
   - `POST`s must be `Content-Type: application/json` with an `Origin` equal to the server's public URL, otherwise `403`.
   - Any request with a different `Origin`, or with `Sec-Fetch-Site: cross-site`, gets `403`.
   - The security headers are the same as in local mode.
+  - A body that isn't valid JSON gets `400`, and JSON missing a required field `422`, both with a plain-text explanation; the `400 {error}` answers below are for values the server checks itself.
 - **Logging:** every read and export is recorded in the organization's access log.
 
 ### Device login (`helmlock login`, RFC 8628)

@@ -48,6 +48,9 @@ pub enum HookError {
     Io(std::io::Error),
     Json(serde_json::Error),
     BadState(&'static str),
+    /// A request that can't be honoured, with the reason as shown to people
+    /// (e.g. an approval that expired or was already answered).
+    Refused(&'static str),
     Rules(String),
 }
 
@@ -57,6 +60,7 @@ impl std::fmt::Display for HookError {
             HookError::Io(e) => write!(f, "{e}"),
             HookError::Json(e) => write!(f, "{e}"),
             HookError::BadState(what) => write!(f, "the {what} file is unreadable or corrupt"),
+            HookError::Refused(why) => write!(f, "{why}"),
             HookError::Rules(e) => write!(f, "{e}"),
         }
     }

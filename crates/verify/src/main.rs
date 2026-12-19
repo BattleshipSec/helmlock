@@ -30,7 +30,7 @@ fn main() -> ExitCode {
     };
     if expect
         .as_deref()
-        .is_some_and(|k| !matches!(k.len(), 16 | 64) || !k.bytes().all(|b| b.is_ascii_hexdigit()))
+        .is_some_and(|k| !helmlock_verify::expected_key_well_formed(k))
     {
         eprintln!(
             "--expect-key needs a key id (16 hex digits), a fingerprint or public key (64 hex digits), or a file holding one"
