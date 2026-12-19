@@ -92,20 +92,27 @@ n_pre="$(jq '[.hooks.PreToolUse[].hooks[] | select(.command | contains(" hook --
 # doctor --managed: complete and root-owned; a group-writable file or
 # binary fails it.
 hl --managed-dir "$mdir" doctor --managed
-expect_rc 0
 expect_contains "$out" "organization policy version 1 verifies"
 expect_contains "$out" "Codex CLI: managed hooks in $codex"
-expect_contains "$out" "out of users' reach"
-chmod g+w "$codex"
-hl --managed-dir "$mdir" doctor --managed
-expect_rc 1
-expect_contains "$out" "$codex is writable by group or others"
-chmod g-w "$codex"
-chmod g+w "$root/usr/local/bin/helmlock"
-hl --managed-dir "$mdir" doctor --managed
-expect_rc 1 "a group-writable hooks binary"
-expect_contains "$out" "$root/usr/local/bin/helmlock is writable by group or others"
-chmod g-w "$root/usr/local/bin/helmlock"
+expect_contains "$out" "the hooks' binary $root/usr/local/bin/helmlock exists"
+if [[ "$(id -u)" == 0 ]]; then
+    expect_rc 0
+    expect_contains "$out" "out of users' reach"
+    chmod g+w "$codex"
+    hl --managed-dir "$mdir" doctor --managed
+    expect_rc 1
+    expect_contains "$out" "$codex is writable by group or others"
+    chmod g-w "$codex"
+    chmod g+w "$root/usr/local/bin/helmlock"
+    hl --managed-dir "$mdir" doctor --managed
+    expect_rc 1 "a group-writable hooks binary"
+    expect_contains "$out" "$root/usr/local/bin/helmlock is writable by group or others"
+    chmod g-w "$root/usr/local/bin/helmlock"
+else
+    # Not root (CI): the staged files are the user's own, which doctor flags.
+    expect_rc 1
+    expect_contains "$out" "$root/usr/local/bin/helmlock is owned by uid $(id -u), not root"
+fi
 cp "$mdir/org-policy.json" policy.bak
 jq -c '.policy |= sub("block"; "observe")' policy.bak >"$mdir/org-policy.json"
 hl --managed-dir "$mdir" doctor --managed
