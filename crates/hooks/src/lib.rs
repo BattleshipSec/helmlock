@@ -275,26 +275,12 @@ pub struct Action {
     pub project: Option<String>,
 }
 
-/// `first_seen` before the action: new when the session's context says this
-/// is the first contact ever (not in this session, nor in the store). An
-/// unknown history counts as new (the hook only evaluates rules that ask or
-/// block, so this fails closed). Without context (`policy test`), "no".
-struct FirstFromContext<'a>(Option<&'a helmlock_core::context::ContextView>);
-impl Seen for FirstFromContext<'_> {
-    fn first_sighting(&mut self, kind: &str, value: &str) -> bool {
-        use helmlock_core::context::{ContactKind, ContactScope};
-        let Some(view) = self.0 else { return false };
-        if view.unknown {
-            return true;
-        }
-        let want = match kind {
-            "domain" => ContactKind::Domain,
-            "mcp_server" => ContactKind::McpServer,
-            _ => return false,
-        };
-        view.first_contacts
-            .iter()
-            .any(|(k, scope, v)| *k == want && *scope == ContactScope::Ever && v == value)
+/// A hook that can't learn whether something is new answers "no": first-seen
+/// conditions need session context, which arrives with C2.
+struct NeverFirst;
+impl Seen for NeverFirst {
+    fn first_sighting(&mut self, _: &str, _: &str) -> bool {
+        false
     }
 }
 
@@ -368,11 +354,10 @@ pub fn evaluate_explained(
         origin: class.origin,
         context: provenance.map(|p| &p.view),
     };
-    let mut seen = FirstFromContext(provenance.map(|p| &p.view));
     let tags = if all {
-        rules.evaluate_phase(action.phase, &input, &mut seen)
+        rules.evaluate_phase(action.phase, &input, &mut NeverFirst)
     } else {
-        rules.evaluate_enforcing(action.phase, &input, &mut seen)
+        rules.evaluate_enforcing(action.phase, &input, &mut NeverFirst)
     };
     let why = tags
         .iter()

@@ -45,7 +45,7 @@ It prints the decision, the matched rules, the message and the exact reply Claud
 
 - **Before a tool runs** (`PreToolUse`), rules on the command, path, URL or tool can do anything up to `block`.
 - **After a tool runs:** rules that need the tool's output (`output` patterns and the prompt-injection detector) can only `observe`, `warn` or `guide`. Setting `ask` or `block` on such a rule is refused when the policy loads, because it would promise prevention that can't happen. Their receipts say **detected, not prevented**.
-- **Session history (provenance):** rules can decide on what happened earlier in the session, for example "a secret leaves after a prompt injection" ([provenance.md](provenance.md)). `secret_flow` works before the action too, and so does `first_seen` (so `network.new-domain` and `supply-chain.new-mcp-server` can ask before first contact): before the action it means the first contact ever, from the session's history and the store, like `first_contact = { scope = "ever" }`. A contact counts from the call on, even one that was asked about or blocked. Inventory changes still flag only at import.
+- **Session history (provenance):** rules can decide on what happened earlier in the session, for example "a secret leaves after a prompt injection" ([provenance.md](provenance.md)). `secret_flow` works before the action too. `first_seen` and inventory changes still flag only at import; before the action, use `first_contact`.
 
 ## Setup
 

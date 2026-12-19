@@ -817,9 +817,7 @@ impl RuleSet {
         self.rules.iter().any(|r| {
             r.policy.phase == phase
                 && r.policy.decision > Decision::Observe
-                // `first_seen` before the action is answered from the
-                // session's context (and the store), like `first_contact`.
-                && (r.def.context.is_some() || r.def.first_seen.is_some())
+                && r.def.context.is_some()
         })
     }
 
