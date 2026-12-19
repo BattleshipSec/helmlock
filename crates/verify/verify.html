@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eSDDPlLtKwXPj8P7GOWlmp+4E+7ot+ga+Raf9JtjsL4='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YRcb6fUijIvqWcZ2KSzy9XEOvw4k5RmhVB2ujTnrtnc='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>helmlock evidence verifier</title>
 <style>
@@ -14,6 +14,8 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
 <body>
 <h1>Verify a helmlock evidence bundle</h1>
 <p>Choose an <code>evidence.json</code> file exported with <code>helmlock evidence export</code>. It's checked here, in your browser, with WebCrypto: nothing is uploaded, and this page makes no network requests. The format is described in helmlock's <code>docs/evidence-format.md</code>.</p>
+<p><label for="expect">Expected signing key (optional): its key id, fingerprint or public key, obtained out of band.</label><br>
+<input type="text" id="expect" size="70" spellcheck="false" autocomplete="off"></p>
 <input type="file" id="file" accept=".json,application/json">
 <div id="result">No bundle checked yet.</div>
 <script>
@@ -47,17 +49,24 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
       return false;
     }
   }
-  async function verifyBundle(b) {
+  async function verifyBundle(b, expectedKey) {
     const m = b && b.manifest;
     // "glassbox-evidence": bundles exported before the rename keep verifying.
     if (!m || (m.format !== "helmlock-evidence" && m.format !== "glassbox-evidence")) throw new Error("not a helmlock evidence bundle");
-    if (m.version !== 1) throw new Error("unsupported bundle version");
+    if (m.version !== 1 && m.version !== 2) throw new Error("unsupported bundle version");
     const keyBytes = unhex(m.device_key);
     const keyId = (await sha256Bytes(keyBytes)).slice(0, 16);
     const key = await crypto.subtle.importKey("raw", keyBytes, { name: "Ed25519" }, false, ["verify"]);
     if (!b.signature || b.signature.key_id !== keyId) throw new Error("the signature names a different key");
     if (!(await verifySig(key, canon(m), b.signature.ed25519))) throw new Error("the manifest's signature is invalid");
-    for (const name of ["ledger", "checkpoints", "receipts", "policies", "events"]) {
+    const fingerprint = await sha256Bytes(keyBytes);
+    if (expectedKey) {
+      const e = String(expectedKey).trim().toLowerCase();
+      if (e !== m.device_key.toLowerCase() && e !== fingerprint && e !== keyId) throw new Error("the bundle was signed by key " + keyId + ", not the expected key");
+    }
+    const sections = ["ledger", "checkpoints", "receipts", "policies", "events"];
+    if (m.version >= 2) sections.push("findings");
+    for (const name of sections) {
       if (!(name in b)) throw new Error("no `" + name + "` section");
       if ((await sha256(canon(b[name]))) !== m.sections[name]) throw new Error("the `" + name + "` section was changed after signing");
     }
@@ -66,6 +75,7 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
     const raws = new Set();
     const eventsInChain = new Set();
     const hashAt = new Map();
+    const seals = new Map();
     for (const row of b.ledger) {
       if (row.seq !== expected) throw new Error("record " + expected + " is missing (found " + row.seq + ")");
       if (row.prev_hash !== prev) throw new Error("record " + row.seq + " doesn't link to the previous record");
@@ -76,6 +86,7 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
       if (h !== row.hash) throw new Error("record " + row.seq + " was modified");
       if (typeof parsed.raw === "string") raws.add(parsed.raw);
       for (const e of parsed.events || []) eventsInChain.add(e);
+      if ((parsed.source === "seal" || parsed.source === "seal.backfill") && typeof parsed.origin === "string" && parsed.origin.startsWith("findings/")) seals.set(parsed.origin.slice(9), parsed.raw);
       hashAt.set(row.seq, h);
       prev = h;
       expected += 1;
@@ -106,7 +117,40 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
     for (const e of b.events) {
       if (!eventsInChain.has(e.id)) throw new Error("an event isn't from a record in the chain");
     }
-    return { keyId, firstSeq: m.chain.first_seq, lastSeq: m.chain.last_seq, records: b.ledger.length, checkpoints: b.checkpoints.length, receipts: b.receipts.length, signedReceipts: signed, events: b.events.length };
+    const findings = m.version >= 2 ? b.findings : [];
+    if (!Array.isArray(findings)) throw new Error("`findings` isn't a list");
+    const groups = new Map();
+    for (const f of findings) {
+      if (!eventsInChain.has(f.event_id)) throw new Error("a finding isn't about an event in the chain");
+      if (typeof f.seal === "string") {
+        if (seals.get(f.event_id) !== f.seal) throw new Error("a finding of event " + f.event_id + " doesn't come from its seal in the chain");
+        const k = f.event_id + "\n" + f.seal;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(f);
+      }
+    }
+    let findingsSealed = 0;
+    for (const [k, group] of groups) {
+      const event = k.split("\n")[0];
+      if (group.some((f) => f.redacted !== false)) continue;
+      if ((await sha256(findingsSeal(event, group))) !== k.split("\n")[1]) throw new Error("the findings of event " + event + " don't match their seal (changed after sealing)");
+      findingsSealed += group.length;
+    }
+    if (m.version >= 2) {
+      for (const [event, seal] of seals) {
+        if (!groups.has(event + "\n" + seal) && (await sha256(findingsSeal(event, []))) !== seal) throw new Error("the findings of event " + event + " were left out");
+      }
+    }
+    return { keyId, fingerprint, keyPinned: !!expectedKey, firstSeq: m.chain.first_seq, lastSeq: m.chain.last_seq, records: b.ledger.length, checkpoints: b.checkpoints.length, receipts: b.receipts.length, signedReceipts: signed, events: b.events.length, findings: findings.length, findingsSealed };
+  }
+  const SEVERITIES = ["none", "info", "low", "medium", "high", "critical"];
+  function findingsSeal(event, group) {
+    const rows = group.map((f) => {
+      const severity = SEVERITIES.indexOf(f.severity);
+      if (severity < 0) throw new Error("a finding has an unknown severity");
+      return { rule_id: f.rule_id, severity, title: f.title, explanation: f.explanation, owasp_id: f.owasp_id, heuristic: f.heuristic ? 1 : 0, controls: JSON.stringify(f.controls), confidence: f.confidence };
+    });
+    return canon({ table: "findings", key: event, rows });
   }
   async function sha256Bytes(bytes) {
     return hex(await crypto.subtle.digest("SHA-256", bytes));
@@ -120,9 +164,13 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
       out.className = "";
       out.textContent = "Checking…";
       try {
-        const r = await verifyBundle(JSON.parse(await f.text()));
+        const expected = document.getElementById("expect").value.trim();
+        const r = await verifyBundle(JSON.parse(await f.text()), expected || null);
         out.className = "ok";
-        out.textContent = "VERIFIED: ledger records " + r.firstSeq + ".." + r.lastSeq + " (" + r.records + " records), " + r.checkpoints + " checkpoints, " + r.receipts + " receipts (" + r.signedReceipts + " signed), " + r.events + " events. Signed by device key " + r.keyId + ": compare this id with the one you expect.";
+        out.textContent = "VERIFIED: ledger records " + r.firstSeq + ".." + r.lastSeq + " (" + r.records + " records), " + r.checkpoints + " checkpoints, " + r.receipts + " receipts (" + r.signedReceipts + " signed), " + r.events + " events, " + r.findings + " findings (" + r.findingsSealed + " matched to their seal). " +
+          (r.keyPinned
+            ? "Signed by the expected key " + r.keyId + " (fingerprint " + r.fingerprint + ")."
+            : "Self-attested: checked against the key the bundle carries. Signed by device key " + r.keyId + " (fingerprint " + r.fingerprint + "): compare it with the one you expect, or enter it above.");
       } catch (e) {
         out.className = "bad";
         out.textContent = "NOT VERIFIED: " + (e && e.message ? e.message : String(e));

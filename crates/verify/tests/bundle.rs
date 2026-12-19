@@ -60,7 +60,14 @@ fn export(d: &Data) -> R<Value> {
 /// hash and re-sign the manifest.
 fn resign(d: &Data, b: &mut Value) -> R {
     let key = helmlock_store::ledger::read_signing_key(&d.dir.signing_key_path()).ok_or("key")?;
-    for name in ["ledger", "checkpoints", "receipts", "policies", "events"] {
+    for name in [
+        "ledger",
+        "checkpoints",
+        "receipts",
+        "policies",
+        "events",
+        "findings",
+    ] {
         let c = helmlock_core::jcs::canonicalize(&b[name])?;
         b["manifest"]["sections"][name] = json!(helmlock_core::ids::sha256_hex(c.as_bytes()));
     }
@@ -146,6 +153,149 @@ fn tampering_is_caught() -> R {
     Ok(())
 }
 
+#[test]
+fn findings_are_in_the_bundle_and_sealed() -> R {
+    let d = recorded()?;
+    let b = export(&d)?;
+    assert_eq!(b["manifest"]["version"], 2);
+    let findings = b["findings"].as_array().ok_or("findings")?;
+    assert!(!findings.is_empty(), "the ssh reads are findings");
+    let f = findings
+        .iter()
+        .find(|f| {
+            f["rule_id"]
+                .as_str()
+                .is_some_and(|r| r.starts_with("secret-read"))
+        })
+        .ok_or("a secret-read finding")?;
+    for k in [
+        "event_id",
+        "ts",
+        "title",
+        "severity",
+        "controls",
+        "explanation",
+        "seal",
+    ] {
+        assert!(!f[k].is_null(), "{k}: {f}");
+    }
+    let r = helmlock_verify::verify(&b).map_err(|e| e.to_string())?;
+    assert_eq!(r.findings, findings.len());
+    assert_eq!(r.findings_sealed, findings.len(), "{r:?}");
+    Ok(())
+}
+
+#[test]
+fn tampered_findings_fail_even_when_resigned() -> R {
+    let d = recorded()?;
+    let good = export(&d)?;
+    let fails = |b: &Value| helmlock_verify::verify(b).err().unwrap_or_default();
+
+    // Edited without re-signing.
+    let mut b = good.clone();
+    b["findings"][0]["severity"] = json!("info");
+    assert!(fails(&b).contains("changed after signing"), "{}", fails(&b));
+
+    // Downgraded and re-signed: the seal in the chain no longer matches.
+    resign(&d, &mut b)?;
+    assert!(
+        fails(&b).contains("don't match their seal"),
+        "{}",
+        fails(&b)
+    );
+
+    // Dropped and re-signed.
+    let mut b = good.clone();
+    b["findings"] = json!([]);
+    resign(&d, &mut b)?;
+    assert!(fails(&b).contains("were left out"), "{}", fails(&b));
+
+    // Pointed at a seal that isn't the event's.
+    let mut b = good.clone();
+    b["findings"][0]["seal"] = json!("00".repeat(32));
+    resign(&d, &mut b)?;
+    assert!(
+        fails(&b).contains("doesn't come from its seal"),
+        "{}",
+        fails(&b)
+    );
+    Ok(())
+}
+
+#[test]
+fn expected_key_must_match() -> R {
+    let d = recorded()?;
+    let b = export(&d)?;
+    let key = b["manifest"]["device_key"]
+        .as_str()
+        .ok_or("key")?
+        .to_owned();
+    let r = helmlock_verify::verify(&b).map_err(|e| e.to_string())?;
+    assert!(!r.key_pinned);
+    // The key id, the fingerprint and the public key all pin it.
+    for expected in [r.key_id.clone(), r.fingerprint.clone(), key.to_uppercase()] {
+        let pinned = helmlock_verify::verify_expecting(&b, Some(&expected))
+            .map_err(|e| format!("{expected}: {e}"))?;
+        assert!(pinned.key_pinned);
+    }
+    // Another key fails, though the bundle is otherwise valid.
+    let other = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+    let other = hex::encode(other.verifying_key().as_bytes());
+    let e = helmlock_verify::verify_expecting(&b, Some(&other))
+        .err()
+        .unwrap_or_default();
+    assert!(e.contains("not the expected key"), "{e}");
+    let e = helmlock_verify::verify_expecting(&b, Some("0123456789abcdef"))
+        .err()
+        .unwrap_or_default();
+    assert!(e.contains("not the expected key"), "{e}");
+    Ok(())
+}
+
+/// `helmlock verify` catches a decision or finding row edited in the
+/// database, and a blocked action rewritten as allowed.
+#[test]
+fn store_verify_catches_edited_decisions_and_findings() -> R {
+    let d = recorded()?;
+    let store = Store::open_data_dir(&d.dir)?;
+    let report = store.verify()?;
+    assert_eq!(report.problem, None, "{report:?}");
+    assert!(report.rows_sealed >= 3, "{report:?}");
+    let problem = |store: &Store| -> R<String> {
+        Ok(store
+            .verify()?
+            .problem
+            .map(|p| p.to_string())
+            .unwrap_or_default())
+    };
+    let tx = store.conn().unchecked_transaction()?;
+    tx.execute(
+        "UPDATE decisions SET decision = 'observe', enforced = 0 WHERE decision = 'block'",
+        [],
+    )?;
+    let p = problem(&store)?;
+    assert!(
+        p.starts_with("decisions row") && p.contains("was modified"),
+        "{p}"
+    );
+    tx.rollback()?;
+    let tx = store.conn().unchecked_transaction()?;
+    tx.execute("UPDATE risk_tags SET explanation = 'nothing to see'", [])?;
+    let p = problem(&store)?;
+    assert!(
+        p.starts_with("findings row") && p.contains("was modified"),
+        "{p}"
+    );
+    tx.rollback()?;
+    let tx = store.conn().unchecked_transaction()?;
+    tx.execute("DELETE FROM approvals", [])?;
+    tx.execute("DELETE FROM decisions", [])?;
+    assert!(problem(&store)?.contains("was deleted"));
+    tx.rollback()?;
+    assert_eq!(problem(&store)?, "");
+    Ok(())
+}
+
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/sample-bundle.json"
@@ -168,6 +318,21 @@ fn write_fixture() -> R {
 fn the_committed_fixture_verifies() -> R {
     let b: Value = serde_json::from_str(&std::fs::read_to_string(FIXTURE)?)?;
     helmlock_verify::verify(&b).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// A version 1 bundle (no findings section) still verifies.
+#[test]
+fn version_1_bundles_verify() -> R {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/sample-bundle-v1.json"
+    );
+    let b: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    assert_eq!(b["manifest"]["version"], 1);
+    assert!(b.get("findings").is_none());
+    let r = helmlock_verify::verify(&b).map_err(|e| e.to_string())?;
+    assert_eq!((r.version, r.findings), (1, 0));
     Ok(())
 }
 
