@@ -16,6 +16,7 @@ A scenario is JSON: {"sid": ..., "cwd": ..., "steps": [...]}, each step either
                                                   ask/block decisions
 """
 import json
+import os
 import subprocess
 import sys
 
@@ -26,8 +27,10 @@ def load(path):
 
 
 def ts(i):
-    # One second apart, a fixed synthetic day.
-    return "2026-11-02T10:%02d:%02dZ" % (i // 60, i % 60)
+    # One second apart, a fixed synthetic day; DETECT_HOUR shifts a later
+    # session past earlier ones.
+    hour = int(os.environ.get("DETECT_HOUR", "10"))
+    return "2026-11-02T%02d:%02d:%02dZ" % (hour, i // 60, i % 60)
 
 
 def transcript(sc):
