@@ -38,6 +38,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C7c is done** (DECISIONS #149): `content/` (Sigma rules, fixtures, pipelines, dashboard, hunting queries), checked by `crates/core/tests/sigma.rs`.
   - **C5 is done** (DECISIONS #150): Copilot CLI, `uninstall --restore-backup`, `coverage` (`crates/hooks/src/coverage.rs`, `docs/enforcement-coverage.md`), `discover` (`crates/cli/src/discover.rs`).
   - **C9 is done** (DECISIONS #151): `crates/store/src/evidence.rs`, `crates/verify/` (lib, CLI, `verify.html`), `crates/core/src/canary.rs`, `docs/evidence-format.md`, `docs/aarm.md`.
+  - **Evidence integrity follow-up** (DECISIONS #188): derived rows sealed into the ledger (`crates/store/src/seal.rs`, migration 15) and checked by `helmlock verify`; bundle format 2 with findings; `--expect-key`; `helmlock-verify` in releases.
   - **C8a is done** (DECISIONS #152): `crates/core/src/org_policy.rs`, `RuleSet::load_layers`, `crates/store/src/org.rs`, `crates/store/src/team/policy.rs`, sync receipts and anchoring in `crates/store/src/sync.rs`, `docs/team-policy.md`.
   - **C8b part 1 is done** (DECISIONS #153): team approvals (`crates/store/src/team/approvals.rs`, `TeamAnswer` in `crates/core/src/approval.rs`, `team_approvals_once` in `crates/cli/src/login.rs`, `web/src/pages/TeamApprovalsPage.tsx`).
   - **C8b part 2 is done** (DECISIONS #154): `crates/cli/src/managed.rs`, `crates/store/src/managed.rs`, `docs/managed-install.md`, `docs/mdm/`.
