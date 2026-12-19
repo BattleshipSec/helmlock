@@ -331,9 +331,9 @@ describe("Security overview", () => {
     // One row of severity counts, each linking to the filtered findings.
     const counts = screen.getByRole("region", { name: "Findings by severity" });
     expect(within(counts).getAllByRole("link")).toHaveLength(4);
-    expect(within(counts).getByRole("link", { name: "Critical: 1" })).toHaveAttribute("href", "/findings?severity=critical&days=30");
-    expect(within(counts).getByRole("link", { name: "High: 0" })).toHaveAttribute("href", "/findings?severity=high&days=30");
-    expect(within(counts).getByRole("link", { name: "Medium: 2" })).toBeInTheDocument();
+    expect(within(counts).getByRole("link", { name: /^critical:\s?1$/i })).toHaveAttribute("href", "/findings?severity=critical&days=30");
+    expect(within(counts).getByRole("link", { name: /^high:\s?0$/i })).toHaveAttribute("href", "/findings?severity=high&days=30");
+    expect(within(counts).getByRole("link", { name: /^medium:\s?2$/i })).toBeInTheDocument();
     expect(await screen.findByLabelText("Log integrity: Intact")).toBeInTheDocument();
     // Top findings: deduplicated, one sentence each, naming the agent.
     const top = screen.getByRole("list", { name: "Top findings" });
@@ -351,7 +351,7 @@ describe("Security overview", () => {
     await userEvent.click(screen.getByRole("radio", { name: "All time" }));
     expect(window.location.search).toBe("?days=0");
     expect(await screen.findByText("1 high-severity finding (1 critical) in all recorded history.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Critical: 1" })).toHaveAttribute("href", "/findings?severity=critical");
+    expect(screen.getByRole("link", { name: /^critical:\s?1$/i })).toHaveAttribute("href", "/findings?severity=critical");
     expect(screen.getByRole("link", { name: "See all 3 findings" })).toHaveAttribute("href", "/findings?min=low");
   });
 

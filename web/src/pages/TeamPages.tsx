@@ -69,7 +69,8 @@ export function AccessLogPage() {
   if (q.isPending) return <Loading label="Loading the access log…" />;
   if (q.isError) return <QueryError error={q.error} what="the access log" />;
   return (
-    <div className="mx-auto w-full max-w-5xl overflow-auto p-6">
+    // Focusable, so keyboard users can scroll it.
+    <div role="region" aria-label="Access log" tabIndex={0} className="mx-auto w-full max-w-5xl overflow-auto p-6">
       <h1 className="mb-1 text-lg font-semibold">Access log</h1>
       <p className="mb-4 text-sm text-muted-foreground">
         Who viewed or exported what in this organization, newest first. Entries can&apos;t be edited or deleted.

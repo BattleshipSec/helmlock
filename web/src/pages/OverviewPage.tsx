@@ -179,12 +179,12 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
             <Link
               key={sev}
               to={findingsHref({ severity: sev, days: window })}
-              aria-label={`${sev[0]?.toUpperCase()}${sev.slice(1)}: ${n}`}
               className="group rounded-xl bg-card px-4 py-3 shadow-xs ring-1 ring-border outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               <span className="flex items-center gap-2 text-meta font-medium text-muted-foreground capitalize">
                 <span className={cn("size-2 rounded-full", DOT[sev])} aria-hidden />
                 {sev}
+                <span className="sr-only">: </span>
               </span>
               <span className={cn("mt-1 block text-2xl font-semibold tabular-nums", n === 0 && "text-muted-foreground/60")}>
                 {n}
