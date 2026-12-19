@@ -44,7 +44,17 @@ fn classes_of(json: Option<String>) -> Vec<String> {
 }
 
 fn summary_of(input: Option<&str>, file: Option<&str>) -> String {
-    let text = file.or(input).unwrap_or("");
+    // The stored input is the tool's (redacted) JSON input: SIEMs expect the
+    // command or URL itself (CEF `cs1`, ECS `process.command_line`, as the
+    // decision events already carry), not `{"command": ...}`.
+    let inner = input
+        .and_then(|i| serde_json::from_str::<Value>(i).ok())
+        .and_then(|v| {
+            ["command", "url"]
+                .iter()
+                .find_map(|k| v.get(*k).and_then(Value::as_str).map(str::to_owned))
+        });
+    let text = file.or(inner.as_deref()).or(input).unwrap_or("");
     let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut s: String = one.chars().take(300).collect();
     if s.len() < one.len() {
@@ -267,53 +277,76 @@ pub fn fetch(
     Ok(out)
 }
 
+/// The rows of `ty`: a FROM clause (aliased `t`), its time column, and a
+/// filter that keeps only that type's rows (`events` also holds prompts,
+/// results and messages, which aren't actions).
+fn rows_of(ty: EventType) -> (&'static str, &'static str, String) {
+    match ty {
+        EventType::Finding => (
+            "risk_tags t JOIN events e ON e.id = t.event_id",
+            "e.ts",
+            "1".to_owned(),
+        ),
+        EventType::Decision => ("decisions t", "t.ts", "1".to_owned()),
+        EventType::Approval => ("approvals t", "t.ts", "1".to_owned()),
+        EventType::Integrity => ("integrity_events t", "t.ts", "1".to_owned()),
+        EventType::Action => (
+            "events t",
+            "t.ts",
+            format!(
+                "t.kind IN ({})",
+                crate::ingest::ACTION_KINDS
+                    .iter()
+                    .map(|k| format!("'{}'", k.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+        ),
+    }
+}
+
 /// How many rows of `ty` wait after `after`, and the oldest one's time.
 pub fn backlog(conn: &Connection, ty: EventType, after: i64) -> Result<(i64, Option<i64>), Error> {
-    let (table, ts) = match ty {
-        EventType::Finding => ("risk_tags t JOIN events e ON e.id = t.event_id", "e.ts"),
-        EventType::Decision => ("decisions t", "t.ts"),
-        EventType::Approval => ("approvals t", "t.ts"),
-        EventType::Integrity => ("integrity_events t", "t.ts"),
-        EventType::Action => ("events t", "t.ts"),
-    };
-    let sql = format!("SELECT count(*), min({ts}) FROM {table} WHERE t.rowid > ?1");
+    let (table, ts, only) = rows_of(ty);
+    let sql = format!("SELECT count(*), min({ts}) FROM {table} WHERE t.rowid > ?1 AND {only}");
     Ok(conn
         .query_row(&sql, [after], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?
         .unwrap_or((0, None)))
 }
 
-/// The rowid of the newest row of `ty` at or before `ts` (to skip a
-/// backlog past its age limit).
-pub fn rowid_before(conn: &Connection, ty: EventType, ts: i64) -> Result<i64, Error> {
-    let (table, col) = match ty {
-        EventType::Finding => ("risk_tags t JOIN events e ON e.id = t.event_id", "e.ts"),
-        EventType::Decision => ("decisions t", "t.ts"),
-        EventType::Approval => ("approvals t", "t.ts"),
-        EventType::Integrity => ("integrity_events t", "t.ts"),
-        EventType::Action => ("events t", "t.ts"),
-    };
-    let sql = format!("SELECT COALESCE(max(t.rowid), 0) FROM {table} WHERE {col} <= ?1");
-    Ok(conn.query_row(&sql, [ts], |r| r.get(0))?)
+/// The rowid up to which every row of `ty` after `after` is at or before
+/// `ts` (to skip the part of a backlog past its age limit). Rows aren't
+/// stored in time order (an import of older history comes after newer
+/// rows), so this stops at the first newer row: nothing within the limit
+/// is ever skipped. (The dispatcher checks the rows after it one by one.)
+pub fn old_prefix_end(conn: &Connection, ty: EventType, after: i64, ts: i64) -> Result<i64, Error> {
+    let (table, col, only) = rows_of(ty);
+    let newer: Option<i64> = conn.query_row(
+        &format!("SELECT min(t.rowid) FROM {table} WHERE t.rowid > ?1 AND {col} > ?2 AND {only}"),
+        params![after, ts],
+        |r| r.get(0),
+    )?;
+    match newer {
+        Some(r) => Ok((r - 1).max(after)),
+        None => head(conn, ty).map(|h| h.max(after)),
+    }
 }
 
 /// The newest rowid of `ty` (a new sink can start from now).
 pub fn head(conn: &Connection, ty: EventType) -> Result<i64, Error> {
-    rowid_before(conn, ty, i64::MAX)
+    let (table, _, only) = rows_of(ty);
+    let sql = format!("SELECT COALESCE(max(t.rowid), 0) FROM {table} WHERE {only}");
+    Ok(conn.query_row(&sql, [], |r| r.get(0))?)
 }
 
 /// The rowid `n` rows of `ty` after `after` (to drop the oldest of a
 /// backlog that's too long).
 pub fn skip(conn: &Connection, ty: EventType, after: i64, n: i64) -> Result<i64, Error> {
-    let table = match ty {
-        EventType::Finding => "risk_tags",
-        EventType::Decision => "decisions",
-        EventType::Approval => "approvals",
-        EventType::Integrity => "integrity_events",
-        EventType::Action => "events",
-    };
-    let sql =
-        format!("SELECT rowid FROM {table} WHERE rowid > ?1 ORDER BY rowid LIMIT 1 OFFSET ?2");
+    let (table, _, only) = rows_of(ty);
+    let sql = format!(
+        "SELECT t.rowid FROM {table} WHERE t.rowid > ?1 AND {only} ORDER BY t.rowid LIMIT 1 OFFSET ?2"
+    );
     Ok(conn
         .query_row(&sql, params![after, n.saturating_sub(1).max(0)], |r| {
             r.get(0)

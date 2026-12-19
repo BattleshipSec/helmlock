@@ -53,7 +53,7 @@ secret_env = "HELMLOCK_WEBHOOK_SECRET"     # Standard Webhooks signing
 |---|---|
 | `events` | Any of `finding`, `decision`, `approval`, `integrity`, and `action`. `action` is every tool call, so it's opt-in. |
 | `min_severity` | `info`, `low` (default), `medium`, `high` or `critical`. |
-| `allow_private` | Allow `http://` and private or local addresses, for a collector on your own network. Off by default: URLs must be public `https://`. |
+| `allow_private` | Allow `http://` and private or local addresses, for a collector on your own network. Off by default: every `url`, S3 `endpoint` and Sentinel `token_url` must be public `https://`. (A syslog `url` is `tls://` by default and may be a private address.) |
 | `max_backlog`, `max_age_days` | The backlog bound (default 100,000 events and 7 days per event type). |
 
 Then:
@@ -125,6 +125,7 @@ stream = "Custom-HelmlockEvents"
 tenant_id = "<your tenant id>"
 client_id = "<app registration id>"
 client_secret_env = "HELMLOCK_SENTINEL_SECRET"
+# token_url = "https://login.example.com/<tenant>/oauth2/v2.0/token"   # optional: another cloud's token endpoint (https, like url)
 
 [[sink]]
 id = "syslog"
@@ -160,12 +161,12 @@ Every rule has positive and negative fixtures, checked in every CI run. To conve
 - **At least once.**
   - Each sink keeps a cursor per event type, and advances it only after the destination accepted the batch.
   - A retry can repeat events, so deduplicate on `id`.
-  - Batches are at most 1 MB.
+  - Batches are at most 1 MB, as sent (in the destination's format).
 - **Errors:**
   - **Temporary** (network, 429, 5xx): exponential backoff with jitter, up to 10 minutes. `Retry-After` is honored.
   - **Configuration** (401, 403, 404, missing credentials): the sink **pauses**, and `helmlock doctor` and `sinks list` say why. It resumes as soon as its settings in `sinks.toml` change.
   - **Refused payload** (400, 413, 422): the batch is split until the bad event is found. That event is **quarantined** in `sinks/<id>.quarantine.ndjson` and delivery goes on.
-- **Bounded backlog:** past `max_backlog` events or `max_age_days`, the oldest are dropped, and an `integrity` event (`sink_backlog_dropped`) records how many.
+- **Bounded backlog:** past `max_backlog` events or `max_age_days`, the oldest are dropped, and an `integrity` event (`sink_backlog_dropped`) records how many. The age limit applies to each event's own time, so importing older history later doesn't drop the newer events stored before it.
 - **Never on the hook path:** the hook doesn't read `sinks.toml`, and a test runs the hook with a dead sink configured. The dispatcher runs in its own thread in `helmlock up`.
 
 ## What leaves (and what doesn't)

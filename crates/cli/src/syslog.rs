@@ -67,14 +67,25 @@ fn messages(s: &SinkConfig, events: &[SecurityEvent]) -> Vec<String> {
         .collect()
 }
 
+/// Try each address the host resolves to, in order, like
+/// `TcpStream::connect`: a name such as `localhost` can resolve to `::1`
+/// first while the collector listens only on IPv4.
 fn connect(host: &str, port: u16) -> std::io::Result<TcpStream> {
-    let addr = (host, port)
-        .to_socket_addrs()?
-        .next()
-        .ok_or(std::io::ErrorKind::NotFound)?;
-    let s = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
-    s.set_write_timeout(Some(Duration::from_secs(10)))?;
-    Ok(s)
+    connect_any((host, port).to_socket_addrs()?)
+}
+
+fn connect_any(addrs: impl Iterator<Item = std::net::SocketAddr>) -> std::io::Result<TcpStream> {
+    let mut last = std::io::Error::from(std::io::ErrorKind::NotFound);
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, Duration::from_secs(10)) {
+            Ok(s) => {
+                s.set_write_timeout(Some(Duration::from_secs(10)))?;
+                return Ok(s);
+            }
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 /// Trust the public CAs, or only the CAs in `ca_file` (PEM) for a
@@ -164,5 +175,20 @@ mod tests {
         );
         assert!(parse_target("http://x").is_err());
         assert!(parse_target("tls://:6514").is_err());
+    }
+
+    /// A name can resolve to an address nobody listens on first (`::1` for
+    /// `localhost` on many hosts): the next address must still be tried.
+    #[test]
+    fn connect_tries_every_address() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let good = listener.local_addr().expect("addr");
+        let refused = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            l.local_addr().expect("addr")
+        };
+        assert!(connect_any([refused, good].into_iter()).is_ok());
+        assert!(connect_any([refused].into_iter()).is_err());
+        assert!(connect_any(std::iter::empty()).is_err());
     }
 }
