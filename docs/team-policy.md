@@ -52,7 +52,7 @@ helmlock exempt list        # exemptions in force on this computer
 ```
 
 - `--scope project` (the default) covers the current directory and everything under it; `--scope all` covers every project.
-- An exemption lasts up to 90 days, needs a reason, and must name a rule of the organization's policy.
+- An exemption lasts up to 90 days, needs a reason, and must name a known rule (built-in, or defined by the organization's policy). Exempting a rule the organization doesn't decide on only lowers what the developer's own settings decide.
 
 An admin decides:
 
