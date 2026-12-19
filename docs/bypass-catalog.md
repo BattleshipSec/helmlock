@@ -23,6 +23,7 @@ Every "prevented" and "detected" row has a test. The test names are in `crates/c
 | The same in PowerShell (`-Command`, `-EncodedCommand`, `iex`, `Remove-Item` and its aliases) or `cmd /c` | A | Prevented | guard `powershell_and_cmd_forms` |
 | Windows path forms (`\\?\`, `\\localhost\c$\`, `file::$DATA`, trailing dots), `$env:`/`%VAR%` | A | Prevented | guard `path_forms`, `powershell_and_cmd_forms` |
 | A wildcard that matches the data directory (`rm -rf ~/.local/share/helm*`) | A | Prevented | guard `shell_commands_on_protected_data_are_blocked` |
+| The same hidden in `"$(…)"` or backticks, behind `su --command`, `chronic`, `unbuffer` or `watch`, in `Start-Process … -ArgumentList "-Command", "…"`, or after a `cd` (`cd ~/.local/share && rm -rf helmlock`) | A | Prevented (found by the e2e tests: these got through) | guard `substitutions_cd_flag_clusters_and_more_wrappers`; e2e `protect-wrappers.sh` |
 | Nesting deeper than 8 levels, or more than 4,096 commands, that mentions helmlock | A | Prevented | guard `past_the_budget_blocks_only_when_helmlock_is_mentioned` |
 | The same, without mentioning helmlock, its data directory or a settings file | A | **Missed** (runs, recorded) | guard `past_the_budget_blocks_only_when_helmlock_is_mentioned` (the allowed side) |
 | Read the database, keys or spool (`cat …/helmlock.db`) | A | Prevented | protect `protected_by_default_and_during_a_pause`; guard `file_tools_on_data_and_policy` |

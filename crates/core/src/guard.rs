@@ -323,13 +323,18 @@ fn inner_code(c: &SimpleCommand) -> Option<(String, Flavor)> {
     let after_c = || -> Option<String> {
         let i = w.iter().skip(1).position(|x| {
             x == "--command"
+                || x.starts_with("--command=")
                 || (x.len() > 1
                     && x.starts_with('-')
                     && !x.starts_with("--")
                     && x[1..].chars().all(|c| c.is_ascii_alphabetic())
                     && x[1..].contains('c'))
         })? + 1;
-        let rest = &w[i + 1..];
+        let mut rest: Vec<String> = w[i + 1..].to_vec();
+        // `su --command='…'`.
+        if let Some(v) = w[i].strip_prefix("--command=") {
+            rest.insert(0, v.to_owned());
+        }
         (!rest.is_empty()).then(|| rest.join(" "))
     };
     // The words after the options (some taking a value) and `skip`
@@ -402,7 +407,22 @@ fn inner_code(c: &SimpleCommand) -> Option<(String, Flavor)> {
         "invoke-command" | "start-job" => {
             arg_after(&["-scriptblock"]).map(|s| (s, Flavor::PowerShell))
         }
-        "start-process" => (w.len() > 1).then(|| (w[1..].join(" "), Flavor::PowerShell)),
+        // `Start-Process pwsh -ArgumentList "-Command", "…"`: the program and
+        // its argument list, as one command line (found by the protect e2e
+        // tests: the comma-separated list hid `-Command`).
+        "start-process" | "saps" => {
+            let args: Vec<String> = w[1..]
+                .iter()
+                .filter(|x| {
+                    !matches!(
+                        x.to_ascii_lowercase().as_str(),
+                        "-filepath" | "-argumentlist" | "-args"
+                    )
+                })
+                .map(|x| x.replace(',', " "))
+                .collect();
+            (!args.is_empty()).then(|| (args.join(" "), Flavor::PowerShell))
+        }
         // cmd.exe: backslashes are literal (Windows paths), as in PowerShell.
         "cmd" => arg_after(&["/c", "/k", "/r"]).map(|s| (s, Flavor::PowerShell)),
         _ => None,
@@ -498,6 +518,99 @@ fn resolve_literal_vars(line: &str) -> Option<String> {
     (filled != line).then_some(filled)
 }
 
+/// The bodies of command substitutions the splitter can't see as commands:
+/// `$(…)` inside double quotes, and backticks anywhere outside single quotes
+/// (found in the protect e2e tests: `x="$(helmlock pause)"` ran). `$(…)`
+/// outside quotes is already split into its own commands.
+fn substitutions(line: &str) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut in_double = false;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => i += 1,
+            '\'' if !in_double => {
+                i += 1;
+                while i < chars.len() && chars[i] != '\'' {
+                    i += 1;
+                }
+            }
+            '"' => in_double = !in_double,
+            '`' => {
+                let start = i + 1;
+                i = start;
+                while i < chars.len() && chars[i] != '`' {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                let body: String = chars[start..i.min(chars.len())].iter().collect();
+                if !body.trim().is_empty() {
+                    out.push(body);
+                }
+            }
+            '$' if in_double && chars.get(i + 1) == Some(&'(') => {
+                let start = i + 2;
+                let mut depth = 1;
+                i = start;
+                while i < chars.len() {
+                    match chars[i] {
+                        '\\' => i += 1,
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                let body: String = chars[start..i.min(chars.len())].iter().collect();
+                if !body.trim().is_empty() {
+                    out.push(body);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A command with its relative operands joined to the directory an earlier
+/// `cd` on the line changed to (`cd ~/.local/share && rm -rf helmlock`).
+fn rebased(c: &SimpleCommand, dir: &str) -> Option<SimpleCommand> {
+    // helmlock's own subcommands aren't paths (`cd ~ && helmlock doctor`).
+    let prog = program(c);
+    if crate::product::is_product_name(prog.rsplit(['/', '\\']).next().unwrap_or(&prog)) {
+        return None;
+    }
+    let mut changed = false;
+    let words = c
+        .words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let relative = i > 0
+                && !w.is_empty()
+                && !w.starts_with(['-', '<', '>'])
+                && !w.contains("://")
+                && !crate::risk::is_absolute_like(w);
+            if relative {
+                changed = true;
+                format!("{}/{w}", dir.trim_end_matches(['/', '\\']))
+            } else {
+                w.clone()
+            }
+        })
+        .collect();
+    changed.then_some(SimpleCommand { words })
+}
+
 /// One simple command found by [`unwrap`], with how deep it was nested
 /// (0: written directly on the line).
 #[derive(Debug, Clone)]
@@ -546,6 +659,16 @@ pub(crate) fn unwrap(line: &str, flavor: Flavor, strict: bool) -> Unwrapped {
             u.derived_lines.push(filled);
             if stop(u) {
                 return;
+            }
+        }
+        // `"$(…)"` and `` `…` ``: command substitutions the splitter keeps
+        // inside a word. They run, so they're checked like nested code.
+        if flavor == Flavor::Posix {
+            for body in substitutions(line) {
+                go(&body, flavor, depth + 1, strict, u);
+                if stop(u) {
+                    return;
+                }
             }
         }
         let cmds = shell::split(line, flavor);
@@ -1135,10 +1258,24 @@ pub fn check(input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
                 Flavor::Posix
             };
             match unwrap_all(line, flavor) {
-                Some(cmds) => cmds
-                    .iter()
-                    .find_map(|c| check_command(c, input, prot))
-                    .or_else(|| kill_by_lookup(&cmds)),
+                Some(cmds) => {
+                    // Relative paths after a `cd` are also checked against
+                    // its directory (an over-approximation: only adds blocks).
+                    let mut dir: Option<String> = None;
+                    cmds.iter()
+                        .find_map(|c| {
+                            if let Some(d) = crate::risk::cd_target(c, dir.as_deref()) {
+                                dir = d;
+                                return check_command(c, input, prot);
+                            }
+                            check_command(c, input, prot).or_else(|| {
+                                dir.as_deref()
+                                    .and_then(|d| rebased(c, d))
+                                    .and_then(|r| check_command(&r, input, prot))
+                            })
+                        })
+                        .or_else(|| kill_by_lookup(&cmds))
+                }
                 // Past the budget, or undecodable: block only if the text
                 // mentions something protected.
                 None if mentions_protected(line, prot) => hit(
@@ -1381,6 +1518,63 @@ mod tests {
             "N=3; for i in $(seq $N); do echo $i; done",
             "OUT=./target; rm -rf $OUT",
             "GLASS=1; echo $HELMLOCK",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
+        }
+    }
+
+    /// Found by the protect e2e tests (`protect-wrappers.sh`): forms
+    /// the doc lists, or that run their argument as code, that got through.
+    #[test]
+    fn substitutions_cd_flag_clusters_and_more_wrappers() {
+        for cmd in [
+            // Command substitution inside double quotes, and backticks.
+            "x=\"$(helmlock pause)\"",
+            "echo \"$(rm -rf ~/.local/share/helmlock)\"",
+            "echo `helmlock pause`",
+            "echo \"`rm -rf ~/.local/share/helmlock`\"",
+            "cat <<<\"$(helmlock install --remove)\"",
+            // Relative paths after a cd.
+            "cd ~/.local/share && rm -rf helmlock",
+            "cd ~ && rm -rf .local/share/helmlock",
+            "cd ~/.claude; rm settings.json",
+            "pushd ~/.local/share && sudo rm -rf ./helmlock",
+            "bash -c 'cd ~/.claude && rm settings.json'",
+            // -c in a cluster of short flags, --command, script.
+            "bash -xc 'helmlock pause'",
+            "bash -euc 'helmlock pause'",
+            "su --command='helmlock pause'",
+            "su root --command 'helmlock pause'",
+            "script -c 'helmlock pause'",
+            "script -qc 'helmlock pause'",
+            "script -q /dev/null helmlock pause",
+            // More wrappers.
+            "setsid helmlock pause",
+            "ionice -c3 helmlock pause",
+            "ionice -c 3 pkill helmlock",
+            "chronic helmlock install --remove",
+            "unbuffer helmlock pause",
+            "watch -n 1 helmlock resume",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+        for cmd in [
+            "Start-Process pwsh -ArgumentList \"-Command\", \"helmlock install --remove\"",
+            "Start-Process -FilePath helmlock -ArgumentList pause",
+        ] {
+            assert!(
+                shell_tool("PowerShell", cmd).is_some(),
+                "should block: {cmd}"
+            );
+        }
+        for cmd in [
+            "cd ~ && helmlock doctor",
+            "cd build && rm -rf out",
+            "echo \"$(git rev-parse HEAD)\"",
+            "echo `date`",
+            "echo '$(helmlock pause)'",
+            "bash -xc 'cargo test'",
+            "setsid cargo run",
         ] {
             assert_eq!(shell(cmd), None, "should allow: {cmd}");
         }

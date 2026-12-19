@@ -222,6 +222,11 @@ const WRAPPERS: &[&str] = &[
     "chrt",
     "chroot",
     "unshare",
+    // Tools that run their tail as a command (found by the protect e2e
+    // tests: `chronic helmlock pause` ran).
+    "chronic",
+    "unbuffer",
+    "watch",
     "env",
     "time",
     "nohup",

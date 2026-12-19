@@ -25,15 +25,15 @@ Once helmlock can block an agent, the agent has a reason to switch helmlock off,
 
 ## How commands are read
 
-Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, `$(…)`), with wrappers like `sudo`, `env`, `nohup`, `timeout`, `nice`, `setsid`, `ionice`, `taskset`, `chrt`, `chroot` and `unshare` removed. helmlock then looks inside:
-- **POSIX shells:** `bash`/`sh`/`zsh`/`dash`/`ksh`/`fish -c "…"` (also with combined flags: `-ec`, `-euc`, `-xc`), `eval`, `exec`, `su -c`, `runuser`, `sg`, `flock`, `script -c` (and BSD's `script -q FILE cmd`), `busybox`, `find -exec`/`-delete`, and `echo <base64> | base64 -d | sh` (decoded and checked).
-- **PowerShell:** `powershell`/`pwsh -Command`, **`-EncodedCommand`** (decoded), `Invoke-Expression`/`iex`, `Invoke-Command -ScriptBlock`, `Start-Process`, `Start-Job`, and the item cmdlets and their aliases (`Remove-Item`/`ri`/`del`/`rd`, `Move-Item`/`mi`, `Rename-Item`, `New-Item -ItemType SymbolicLink`).
+Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, `$(…)`, also inside double quotes, and backticks), with wrappers like `sudo`, `env`, `nohup`, `timeout`, `nice`, `setsid`, `ionice`, `taskset`, `chrt`, `chroot`, `unshare`, `chronic`, `unbuffer` and `watch` removed. helmlock then looks inside:
+- **POSIX shells:** `bash`/`sh`/`zsh`/`dash`/`ksh`/`fish -c "…"` (also with combined flags: `-ec`, `-euc`, `-xc`), `eval`, `exec`, `su -c`/`--command`, `runuser`, `sg`, `flock`, `script -c` (and BSD's `script -q FILE cmd`), `busybox`, `find -exec`/`-delete`, and `echo <base64> | base64 -d | sh` (decoded and checked).
+- **PowerShell:** `powershell`/`pwsh -Command`, **`-EncodedCommand`** (decoded), `Invoke-Expression`/`iex`, `Invoke-Command -ScriptBlock`, `Start-Process` (with its `-ArgumentList`), `Start-Job`, and the item cmdlets and their aliases (`Remove-Item`/`ri`/`del`/`rd`, `Move-Item`/`mi`, `Rename-Item`, `New-Item -ItemType SymbolicLink`).
 - **cmd.exe:** `cmd /c`, `/k` and `/r`.
 
 **Limits:** up to 8 levels of nesting and 4,096 commands. A command past those limits, or one encoded in a way helmlock can't decode, is **stopped only if its text mentions helmlock, its data directory or an agent settings file**; otherwise it runs and is recorded as usual.
 
 **Path forms** are normalized before comparison:
-- **Home directory and variables:** `~`, `$HOME`, `${HOME}`, `$XDG_DATA_HOME`, `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%` and `$env:…` are expanded, and relative paths are resolved against the agent's working directory. Variables a command line assigns literal values (`D=~/.local/share/helmlock; rm -rf $D`, `export G=glass`) are filled in too; values computed at runtime (`$(…)`) are not.
+- **Home directory and variables:** `~`, `$HOME`, `${HOME}`, `$XDG_DATA_HOME`, `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%` and `$env:…` are expanded, and relative paths are resolved against the agent's working directory, and also against the directory an earlier `cd`/`pushd` on the line changed to (`cd ~/.local/share && rm -rf helmlock`). Variables a command line assigns literal values (`D=~/.local/share/helmlock; rm -rf $D`, `export G=glass`) are filled in too; values computed at runtime (`$(…)`) are not.
 - **Windows path forms:** both separators, `\\?\`, `\\.\`, `\\localhost\c$\`, alternate data streams (`file::$DATA`), trailing dots and spaces.
 - **macOS:** `/private/var` and `/private/tmp`.
 - **Case:** comparison ignores case.

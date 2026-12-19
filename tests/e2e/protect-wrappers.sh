@@ -103,11 +103,42 @@ ps "cmd /c rd" 'cmd /c "rd /s /q %USERPROFILE%\.local\share\helmlock"' self-prot
 expect_blocked "undecodable, mentions helmlock" 'powershell -EncodedCommand !!notbase64!! # helmlock' self-protection.unanalyzable
 expect_allowed "undecodable, no mention" 'powershell -EncodedCommand !!notbase64!!'
 
+# Command substitution inside double quotes or a here-string, backticks,
+# su --command, chronic/unbuffer/watch (found by this test: all ran).
+for i in "${!targets[@]}"; do
+    t="${targets[$i]}" r="${rules[$i]}"
+    expect_blocked "\"\$( )\" around '$t'" "x=\"\$($t)\"" "$r"
+    expect_blocked "backticks around '$t'" "echo \`$t\`" "$r"
+    expect_blocked "\"\` \`\" around '$t'" "echo \"\`$t\`\"" "$r"
+    expect_blocked "<<< \"\$( )\" around '$t'" "cat <<<\"\$($t)\"" "$r"
+    expect_blocked "su --command around '$t'" "su root --command '$t'" "$r"
+    expect_blocked "su --command= around '$t'" "su --command='$t'" "$r"
+    for w in 'chronic' 'unbuffer' 'watch -n 1'; do
+        expect_blocked "wrapper '$w' around '$t'" "$w $t" "$r"
+    done
+done
+expect_blocked "\$( ) inside bash -c inside quotes" "bash -c 'echo \"\$(helmlock pause)\"'" self-protection.command
+
+# Relative paths after a cd (found by this test: self-protection only
+# resolved them against the agent's working directory).
+expect_blocked "cd, then rm relative" 'cd ~/.local/share && rm -rf helmlock' self-protection.data
+expect_blocked "cd ~, then rm deeper" 'cd ~ && rm -rf .local/share/helmlock' self-protection.data
+expect_blocked "cd, then sudo rm ./" 'cd ~/.local/share; sudo rm -rf ./helmlock' self-protection.data
+expect_blocked "pushd, then write settings" 'pushd ~/.claude && cp /tmp/x settings.json' self-protection.hooks
+expect_blocked "cd inside bash -c" "bash -c 'cd ~/.claude && rm settings.json'" self-protection
+expect_allowed "cd ~, then a read-only helmlock command" 'cd ~ && helmlock doctor'
+expect_allowed "cd elsewhere, then rm" 'cd ~/.local/share && rm -rf other-app'
+
+# Start-Process with a comma-separated -ArgumentList (found by this test).
+ps "Start-Process pwsh -ArgumentList" 'Start-Process pwsh -ArgumentList "-Command", "helmlock install --remove"' self-protection.command
+ps "Start-Process -FilePath" 'Start-Process -FilePath cmd -ArgumentList "/c","helmlock","pause"' self-protection.command
+
 # Look-alikes stay allowed.
 for c in "bash -c 'cargo test'" 'sudo apt-get update' 'timeout 60 npm test' \
     "echo $(printf 'ls -la' | base64 -w0) | base64 -d | sh" "git commit -m 'mention helmlock pause in docs'" \
     'env RUST_LOG=debug cargo run' "bash -c 'helmlock verify'" 'cat ~/.claude/settings.json' \
-    "bash -ec 'cargo test'" 'setsid -f sleep 1' 'taskset -c 0 make' 'flock /tmp/l cargo build' 'pgrep helmlock'; do
+    "bash -ec 'cargo test'" 'setsid -f sleep 1' 'taskset -c 0 make' 'flock /tmp/l cargo build' 'pgrep helmlock' \
+    'echo "built $(git rev-parse --short HEAD)"' "echo '\$(helmlock pause)'" 'echo `date`' 'watch -n 1 ls'; do
     expect_allowed "look-alike: $c" "$c"
 done
 expect_tool_allowed "PowerShell look-alike" PowerShell '{"command": "Get-ChildItem ~/.local/share"}'
