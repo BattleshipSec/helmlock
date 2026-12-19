@@ -28,7 +28,8 @@ trap cleanup EXIT
 
 docker compose up -d --build --wait
 for _ in $(seq 1 60); do
-  curl -fsS "$URL/api/v1/meta" >/dev/null 2>&1 && break
+  # Any HTTP answer means it's up (the API needs a sign-in in team mode).
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/v1/meta")" != 000 ] && break
   sleep 1
 done
 
