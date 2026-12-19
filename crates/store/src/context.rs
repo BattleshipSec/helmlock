@@ -99,6 +99,7 @@ pub(crate) fn view(
                 project: project.as_deref(),
                 call_ts: kind.is_tool_call().then_some(call_ts),
                 failed: failed && output.is_none(),
+                ts: Some(call_ts),
             },
             None,
         );
@@ -110,6 +111,7 @@ pub(crate) fn view(
         file_path: input.file_path,
         project: input.project_path,
         call_ts: Some(ts),
+        ts: Some(ts),
         ..ContextEvent::default()
     };
     let contacted_ever = |kind: ContactKind, value: &str| -> bool {

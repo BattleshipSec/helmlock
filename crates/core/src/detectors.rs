@@ -62,7 +62,7 @@ static POPULAR: LazyLock<Lists> = LazyLock::new(|| {
 });
 
 /// The package names an install command asks for, with its ecosystem.
-fn installs(cmd: &str) -> Vec<(&'static str, String)> {
+pub(crate) fn installs(cmd: &str) -> Vec<(&'static str, String)> {
     let w: Vec<&str> = cmd.split_whitespace().collect();
     let (eco, from) = match w.as_slice() {
         [m, sub, ..]
@@ -138,6 +138,17 @@ fn fold(s: &str) -> String {
             _ => c,
         })
         .collect()
+}
+
+/// Whether `name` is on the popular-package list of `eco` (`npm`, `pypi`,
+/// `crates`).
+pub(crate) fn is_popular(eco: &str, name: &str) -> bool {
+    let list = match eco {
+        "npm" => &POPULAR.npm,
+        "pypi" => &POPULAR.pypi,
+        _ => &POPULAR.crates,
+    };
+    list.contains(&name.to_ascii_lowercase())
 }
 
 /// An install of a package that isn't popular but whose name is one edit

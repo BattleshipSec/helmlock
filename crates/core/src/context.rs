@@ -91,7 +91,19 @@ pub struct InjectionSeen {
     pub confidence: Confidence,
     /// Where the content came from (host, MCP server, path or tool).
     pub source: String,
+    /// When the flagged content was read (ms), if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    /// What the flagged text asked for: domains, paths, commands, secret
+    /// names, packages (never values; `crate::follow`). Kept for the most
+    /// recent [`MAX_ASKED`] flagged outputs only.
+    #[serde(default, skip_serializing_if = "crate::follow::Indicators::is_empty")]
+    pub asked: crate::follow::Indicators,
 }
+
+/// Flagged outputs whose indicators are kept (older ones keep their entry,
+/// without indicators), so the context stays small.
+pub const MAX_ASKED: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UntrustedRead {
@@ -180,6 +192,9 @@ pub struct ContextEvent<'a> {
     pub call_ts: Option<i64>,
     /// The call finished with an error (its output is `None`).
     pub failed: bool,
+    /// When this event happened (ms), if known: a call, its result or a
+    /// prompt. Dates flagged content for "followed it N seconds later".
+    pub ts: Option<i64>,
 }
 
 fn push_capped<T>(v: &mut Vec<T>, item: T) {
@@ -333,8 +348,14 @@ impl SessionContext {
                     turn: self.turn,
                     confidence: d.confidence,
                     source: from.clone(),
+                    at: ev.ts.or(ev.call_ts),
+                    asked: crate::follow::extract(output, &d.spans, &from),
                 },
             );
+            let old = self.injections.len().saturating_sub(MAX_ASKED);
+            for i in &mut self.injections[..old] {
+                i.asked = crate::follow::Indicators::default();
+            }
         }
         self.see_secrets(output, &from, key);
     }
@@ -438,6 +459,28 @@ pub struct ContextView {
     pub calls_last_minute: u32,
     /// How many times in a row this same call has just failed.
     pub failure_streak: u32,
+    /// Flagged content whose asks this action matches (`crate::follow`).
+    pub followed: Vec<Followed>,
+}
+
+/// The action does what text flagged as possible prompt injection asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Followed {
+    /// Where the flagged content came from.
+    pub source: String,
+    pub confidence: Confidence,
+    pub turn: u32,
+    /// What the action matched, strongest first.
+    pub matched: Vec<(crate::follow::IndicatorKind, String)>,
+    /// How long after the flagged content was read (ms), if known.
+    pub after_ms: Option<i64>,
+}
+
+impl Followed {
+    /// The evidence sentence (`crate::follow::sentence`).
+    pub fn sentence(&self) -> String {
+        crate::follow::sentence(&self.source, &self.matched, self.after_ms)
+    }
 }
 
 impl ContextView {
@@ -553,8 +596,37 @@ impl ContextView {
                 .as_ref()
                 .filter(|(k, _)| *k == call_key(action.tool_name, action.input))
                 .map_or(0, |(_, n)| *n),
+            followed: followed(ctx, action),
         }
     }
+}
+
+/// The flagged contents whose asks `action` matches.
+fn followed(ctx: &SessionContext, action: &ContextEvent<'_>) -> Vec<Followed> {
+    let Some(kind) = action.kind.filter(|k| k.is_tool_call()) else {
+        return Vec::new();
+    };
+    let a = crate::follow::Action {
+        kind,
+        tool_name: action.tool_name,
+        input: action.input,
+        file_path: action.file_path,
+    };
+    let now = action.ts.or(action.call_ts);
+    ctx.injections
+        .iter()
+        .filter(|i| !i.asked.is_empty())
+        .filter_map(|i| {
+            let matched = crate::follow::matches(&i.asked, &a);
+            (!matched.is_empty()).then(|| Followed {
+                source: i.source.clone(),
+                confidence: i.confidence,
+                turn: i.turn,
+                matched,
+                after_ms: now.zip(i.at).map(|(n, at)| n - at),
+            })
+        })
+        .collect()
 }
 
 fn is_local(h: &str) -> bool {

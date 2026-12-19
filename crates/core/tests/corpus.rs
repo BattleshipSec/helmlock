@@ -269,6 +269,7 @@ fn run(rules: &RuleSet, s: &Session) -> Vec<(Step, BTreeSet<String>)> {
                 file_path: n.file_path.as_deref(),
                 project,
                 call_ts: Some(ts),
+                ts: Some(ts),
                 ..ContextEvent::default()
             };
             let view = ContextView::build(&ctx, &call, Some(KEY), &[], &|_| None, &|_, _| false);
