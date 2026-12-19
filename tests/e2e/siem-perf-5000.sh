@@ -1,18 +1,29 @@
 #!/usr/bin/env bash
-# SIEM export at scale: 5,000 synthetic sessions (the generator behind
-# scripts/perf-check.sh, crates/cli/examples/gen_history.rs) spread over the
-# last 90 days, imported, then exported by `sinks flush`:
-#   file       OCSF to a file, every event type including `action`, no bounds;
-#   collector  OCSF over HTTP to a mock, every event type, no bounds;
-#   bounded    OCSF over HTTP with the default backlog bounds (7 days).
-# Checks (docs/siem.md): every event exactly once and nothing else, batches
-# at most 1 MB, the age bound drops only events older than 7 days and says
-# how many, a second flush sends nothing, `sinks list` stays quick, and with
-# `helmlock up` running a new decision reaches the collector within seconds
-# ("delivers every few seconds"). Prints the measured numbers.
+# helmlock at scale: 5,000 synthetic sessions (crates/cli/examples/gen_history.rs:
+# made-up projects and ids, spread over the last 90 days), release build.
 #
-# HELMLOCK_PERF_SESSIONS overrides the session count. Release build;
-# synthetic data only.
+# Import and UI: the first import, a second one with nothing new, every
+# session and search hit through the API, and the p50/p95 latency of the
+# endpoints the UI loads (session list, search, overview, risks).
+#
+# SIEM export (docs/siem.md), by `sinks flush` to five sinks:
+#   collector       OCSF over HTTP to a mock, every event type, no bounds;
+#   file            OCSF to a file, the default types, no bounds;
+#   bounded         OCSF over HTTP with the default bounds (low, 7 days);
+#   actions-recent  actions with the default bounds;
+#   actions-half    actions with max_backlog at half of them.
+# Every event exactly once and nothing else, batches at most 1 MB as sent,
+# the age bound never drops an event newer than 7 days, the count bound
+# keeps the newest, drops are recorded, a second flush sends nothing,
+# `sinks list` stays quick, and with `helmlock up` running a new decision
+# reaches the collector within seconds ("delivers every few seconds").
+#
+# Prints the measured numbers; thresholds are generous (a shared 4-core
+# box), to catch quadratic work or a stall rather than to benchmark.
+#   HELMLOCK_PERF_SESSIONS   sessions to generate (5000)
+#   HELMLOCK_PERF_MAX_IMPORT_S, HELMLOCK_PERF_MAX_P95_MS, HELMLOCK_PERF_FLUSH_MS
+#   HELMLOCK_RELEASE_BIN     a release helmlock (with examples/gen_history
+#                            next to it); otherwise built with cargo.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/helpers/siem.sh"
 
@@ -42,8 +53,14 @@ timed() { # timed VAR cmd...: run helmlock, elapsed ms in VAR
 
 "$GEN" "$E2E_TMP/projects" --sessions "$SESSIONS" >/dev/null || fail "gen_history failed"
 mb="$(du -sm "$E2E_TMP/projects" | cut -f1)"
+MAX_IMPORT_S="${HELMLOCK_PERF_MAX_IMPORT_S:-900}"
+MAX_P95_MS="${HELMLOCK_PERF_MAX_P95_MS:-3000}"
 timed t_import import --path "$E2E_TMP/projects"
 expect_rc 0 "import"
+expect_contains "$out" "$SESSIONS sessions"
+timed t_reimport import --path "$E2E_TMP/projects"
+expect_rc 0
+expect_contains "$out" "Imported 0 new events"
 # Some decisions and integrity events too (gen_history only writes transcripts).
 siem_seed sess-perf-hook
 db="$HELMLOCK_DATA_DIR/helmlock.db"
@@ -228,20 +245,52 @@ else
     t_live=-1
     fail "helmlock up didn't deliver a new decision within 30 s: $(tail -5 "$E2E_TMP/up.log")"
 fi
+
+# The data is all there through the API, and the UI's endpoints are quick.
+wait_for "grep -qE 'http://127\.0\.0\.1:$port/auth\?t=' '$E2E_TMP/up.log'" 60 \
+    || fail "helmlock up didn't print a sign-in link: $(tail -5 "$E2E_TMP/up.log")"
+link="$(grep -oE "http://127\.0\.0\.1:$port/auth\?t=[A-Za-z0-9_-]+" "$E2E_TMP/up.log" | head -1)"
+curl -s -o /dev/null -c "$E2E_TMP/jar" "$link"
+listed="$(curl -s -b "$E2E_TMP/jar" "http://127.0.0.1:$port/api/v1/sessions?limit=10000" \
+    | python3 -I -c 'import json,sys;d=json.load(sys.stdin);s=d if isinstance(d,list) else d.get("sessions",d.get("items",[]));print(len(s))')"
+# The generated sessions, plus the hook sessions the test added.
+((listed >= SESSIONS)) || fail "the session list has $listed sessions, expected at least $SESSIONS"
+hits="$(curl -s -b "$E2E_TMP/jar" "http://127.0.0.1:$port/api/v1/search?q=cargo" | head -c 200)"
+expect_contains "$hits" "gen-"
+api_table='| endpoint | p50 ms | p95 ms |\n|---|---|---|\n'
+for ep in \
+    "/api/v1/sessions" \
+    "/api/v1/sessions?limit=10000" \
+    "/api/v1/search?q=cargo" \
+    "/api/v1/search?q=.env%20risk%3Ahigh" \
+    "/api/v1/overview" \
+    "/api/v1/risks"; do
+    times=()
+    for _ in $(seq 1 20); do
+        read -r t code < <(curl -s -o /dev/null -b "$E2E_TMP/jar" -w '%{time_total} %{http_code}\n' "http://127.0.0.1:$port$ep")
+        [[ "$code" == 200 ]] || { fail "$ep: HTTP $code"; break; }
+        times+=("$(awk -v t="$t" 'BEGIN { printf "%.1f", t * 1000 }')")
+    done
+    read -r p50 p95 < <(printf '%s\n' "${times[@]}" | sort -n | awk '{ v[NR] = $1 } END { printf "%s %s\n", v[int((NR - 1) * 0.5 + 1.5)], v[int((NR - 1) * 0.95 + 1.5)] }')
+    api_table+="| \`$ep\` | $p50 | $p95 |\n"
+    awk -v a="$p95" -v b="$MAX_P95_MS" 'BEGIN { exit !(a <= b) }' || fail "$ep: p95 $p95 ms (limit $MAX_P95_MS ms)"
+done
 kill %+ 2>/dev/null
 
 total="$(siem_py 'e=json.load(open(sys.argv[1])); print(sum(e[k] for k in ("finding","decision","approval","integrity","action")))' "$E2E_TMP/expected.json")"
 events="$(siem_py 'print(json.load(open(sys.argv[1]))["events"])' "$E2E_TMP/expected.json")"
 echo "siem at $SESSIONS sessions ($mb MB of transcripts, $events stored events, $total security events per full sink):"
-echo "  first import: $((t_import / 1000)).$(((t_import % 1000) / 100)) s"
+echo "  first import: $((t_import / 1000)).$(((t_import % 1000) / 100)) s; second (nothing new): $((t_reimport / 1000)).$(((t_reimport % 1000) / 100)) s"
 echo "  first flush (5 sinks): $((t_flush / 1000)).$(((t_flush % 1000) / 100)) s ($((total * 1000 / (t_flush + 1))) events/s, counting only the collector's $total)"
 echo "  second flush (nothing new): $t_flush2 ms; sinks list: $t_list ms"
 echo "  helmlock up: a new decision delivered in $t_live ms"
+printf '\n%b' "$api_table"
 
 # Bounds: generous for a shared 4-core box; the point is to catch a
 # regression to quadratic work or a stall, not to benchmark.
 ((t_flush < ${HELMLOCK_PERF_FLUSH_MS:-60000})) || fail "first flush took $t_flush ms"
-((t_import < 600000)) || fail "the import took $t_import ms"
+((t_import <= MAX_IMPORT_S * 1000)) || fail "the import took $t_import ms (limit $MAX_IMPORT_S s)"
+((t_reimport <= 120000)) || fail "a re-import with nothing new took $t_reimport ms"
 ((t_flush2 < 5000)) || fail "a flush with nothing new took $t_flush2 ms"
 ((t_list < 2000)) || fail "sinks list took $t_list ms"
 

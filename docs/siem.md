@@ -125,6 +125,7 @@ stream = "Custom-HelmlockEvents"
 tenant_id = "<your tenant id>"
 client_id = "<app registration id>"
 client_secret_env = "HELMLOCK_SENTINEL_SECRET"
+# token_url = "https://login.example.com/<tenant>/oauth2/v2.0/token"   # optional: another cloud's token endpoint (https, like url)
 
 [[sink]]
 id = "syslog"

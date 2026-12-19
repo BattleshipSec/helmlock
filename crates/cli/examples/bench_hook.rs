@@ -199,9 +199,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let _ = std::fs::remove_dir_all(&tmp);
     println!(
-        "\n{runs} runs per scenario, {} ({}), release build.",
+        "\n{runs} runs per scenario, {} ({}), {} build.",
         std::env::consts::OS,
-        std::env::consts::ARCH
+        std::env::consts::ARCH,
+        // The measured binary's profile, from its target directory.
+        if bin.components().any(|c| c.as_os_str() == "debug") {
+            "debug"
+        } else {
+            "release"
+        }
     );
     if let Some(g) = gate
         && worst > g
