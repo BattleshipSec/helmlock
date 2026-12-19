@@ -204,17 +204,17 @@ pub fn record_team_answer(
     now: i64,
 ) -> Result<Answer, HookError> {
     let key = key(root, false)?.ok_or(HookError::BadState("approval key"))?;
-    let request =
-        load_request(root, &team.id, &key).ok_or(HookError::BadState("unknown request"))?;
+    let request = load_request(root, &team.id, &key)
+        .ok_or(HookError::Refused("unknown or unreadable request"))?;
     let pinned = helmlock_store::org::pinned_key(root)
-        .ok_or(HookError::BadState("no team policy key is pinned"))?;
+        .ok_or(HookError::Refused("no team policy key is pinned"))?;
     if request.via != "team" || !team.verify_for(&pinned, &request) {
-        return Err(HookError::BadState(
+        return Err(HookError::Refused(
             "the team answer isn't signed by the pinned key for this request",
         ));
     }
     if load_answer(root, &team.id, &key).is_some() {
-        return Err(HookError::BadState("the request was already answered"));
+        return Err(HookError::Refused("the request was already answered"));
     }
     let mut a = Answer {
         id: team.id.clone(),
@@ -261,17 +261,18 @@ pub fn answer(
     now: i64,
 ) -> Result<Answer, HookError> {
     let key = key(root, false)?.ok_or(HookError::BadState("approval key"))?;
-    let request = load_request(root, id, &key).ok_or(HookError::BadState("unknown request"))?;
+    let request =
+        load_request(root, id, &key).ok_or(HookError::Refused("unknown or unreadable request"))?;
     if request.via == "team" {
-        return Err(HookError::BadState(
+        return Err(HookError::Refused(
             "your team answers this request on the team server",
         ));
     }
     if now >= request.expires {
-        return Err(HookError::BadState("the request expired"));
+        return Err(HookError::Refused("the request expired"));
     }
     if load_answer(root, id, &key).is_some() {
-        return Err(HookError::BadState("the request was already answered"));
+        return Err(HookError::Refused("the request was already answered"));
     }
     let mut a = Answer {
         id: id.to_owned(),
@@ -287,7 +288,7 @@ pub fn answer(
         mac: String::new(),
     };
     if a.scope == Scope::Window && a.until.is_none() {
-        return Err(HookError::BadState("a window grant needs an end time"));
+        return Err(HookError::Refused("a window grant needs an end time"));
     }
     a.sign(&key);
     write_atomic(&answer_path(root, id), &serde_json::to_vec(&a)?)?;
