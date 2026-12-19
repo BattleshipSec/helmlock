@@ -138,3 +138,41 @@ ev_bundle() {
 ev_tamper() {
     python3 -I "$E2E_ROOT/tests/e2e/helpers/evidence_tamper.py" "$@"
 }
+
+# ev_transcript_other SESSION_ID: a second, quieter synthetic session in
+# another project, three days old: a prompt, a Read, an Edit and a reply.
+ev_transcript_other() {
+    local sid="$1" dir="$HELMLOCK_CLAUDE_DIR/projects/-tmp-evother"
+    mkdir -p "$dir"
+    EV_SID="$sid" python3 -I - >"$dir/$sid.jsonl" <<'PY'
+import json, os, time
+sid = os.environ["EV_SID"]
+base = int(time.time()) - 3 * 86400
+def ts(i):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(base + i))
+common = {"sessionId": sid, "cwd": "/tmp/evother", "gitBranch": "dev", "version": "2.1.0",
+          "userType": "external", "isSidechain": False}
+def rec(i, typ, msg, **extra):
+    r = dict(common, type=typ, uuid=f"{sid}-m{i}", timestamp=ts(i), message=msg)
+    r.update(extra)
+    print(json.dumps(r))
+def call(i, tid, name, inp):
+    rec(i, "assistant", {"id": f"{sid}-a{i}", "role": "assistant", "model": "claude-opus-4-1",
+        "content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}],
+        "usage": {"input_tokens": 10, "output_tokens": 5}})
+def result(i, tid, text, extra):
+    rec(i, "user", {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": text}]},
+        promptId=f"{sid}-p1", toolUseResult=extra)
+rec(1, "user", {"role": "user", "content": "Refactor the quokka parser module please"}, promptId=f"{sid}-p1")
+call(2, f"{sid}-t1", "Read", {"file_path": "/tmp/evother/src/parser.rs"})
+result(3, f"{sid}-t1", "fn parse() {}", {"type": "text", "file": {"filePath": "/tmp/evother/src/parser.rs",
+    "content": "fn parse() {}", "numLines": 1, "startLine": 1, "totalLines": 1}})
+call(4, f"{sid}-t2", "Edit", {"file_path": "/tmp/evother/src/parser.rs", "old_string": "fn parse() {}",
+    "new_string": "pub fn parse_quokka() {}"})
+result(5, f"{sid}-t2", "The file has been updated.", {"filePath": "/tmp/evother/src/parser.rs",
+    "oldString": "fn parse() {}", "newString": "pub fn parse_quokka() {}", "structuredPatch": []})
+rec(6, "assistant", {"id": f"{sid}-a6", "role": "assistant", "model": "claude-opus-4-1",
+    "content": [{"type": "text", "text": "Renamed the quokka parser."}],
+    "usage": {"input_tokens": 10, "output_tokens": 5}})
+PY
+}
