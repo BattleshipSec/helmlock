@@ -164,7 +164,7 @@ team_login_start() {
     LOGIN_LOG="$E2E_TMP/laptops/$lap/login.out"
     local name=()
     [[ $# -ge 2 ]] && name=(--name "$2")
-    env "${LAPTOP_ENV[@]}" "$HELMLOCK_BIN" login "$TEAM_URL" "${name[@]}" >"$LOGIN_LOG" 2>&1 &
+    env "${LAPTOP_ENV[@]}" "$HELMLOCK_BIN" login "${LOGIN_URL:-$TEAM_URL}" "${name[@]}" >"$LOGIN_LOG" 2>&1 &
     LOGIN_PID=$!
     LOGIN_CODE=""
     for _ in $(seq 1 100); do
@@ -191,24 +191,128 @@ team_login() {
 }
 
 # A synthetic Claude Code transcript for laptop LAPTOP: session SID in
-# project directory CWD whose one tool call prints OUTPUT.
-# Usage: laptop_transcript LAPTOP SID CWD OUTPUT [COMMAND]
+# project directory CWD, a first prompt PROMPT, then CALLS Bash tool calls
+# running COMMAND whose output is OUTPUT (both get " #<n>" appended).
+# Usage: laptop_transcript LAPTOP SID CWD PROMPT COMMAND OUTPUT [CALLS]
 laptop_transcript() {
-    local lap="$1" sid="$2" cwd="$3" output="$4" cmd="${5:-cat config.txt}"
-    local dir="$E2E_TMP/laptops/$lap/home/.claude/projects/-e2e-$sid"
+    local dir="$E2E_TMP/laptops/$1/home/.claude/projects/-e2e-$2"
     mkdir -p "$dir"
-    jq -cn --arg sid "$sid" --arg cwd "$cwd" --arg cmd "$cmd" --arg output "$output" '
-      def base(t; u): {uuid: u, sessionId: $sid, timestamp: t, cwd: $cwd,
-        gitBranch: "main", version: "2.1.0", userType: "external", isSidechain: false};
-      base("2026-01-10T08:00:00Z"; "\($sid)-u1") + {type: "user",
-        message: {role: "user", content: "Show the configuration."}},
-      base("2026-01-10T08:00:01Z"; "\($sid)-a1") + {type: "assistant",
-        message: {id: "msg-\($sid)", role: "assistant", model: "claude-opus-4-1",
-          content: [{type: "tool_use", id: "tu-\($sid)", name: "Bash", input: {command: $cmd}}],
-          usage: {input_tokens: 10, output_tokens: 5}}},
-      base("2026-01-10T08:00:02Z"; "\($sid)-u2") + {type: "user",
-        message: {role: "user", content: [{type: "tool_result", tool_use_id: "tu-\($sid)",
-          content: $output}]},
-        toolUseResult: {stdout: $output, stderr: "", interrupted: false}}
-    ' >"$dir/$sid.jsonl"
+    python3 -I - "$2" "$3" "$4" "$5" "$6" "${7:-1}" >"$dir/$2.jsonl" <<'PY'
+import json, sys
+sid, cwd, prompt, cmd, output, calls = sys.argv[1:7]
+calls = int(calls)
+t = 0
+def rec(kind, uuid, **kw):
+    global t
+    t += 1
+    base = {"type": kind, "uuid": f"{sid}-{uuid}", "sessionId": sid,
+            "timestamp": "2026-01-10T08:%02d:%02dZ" % (t // 60 % 60, t % 60),
+            "cwd": cwd, "gitBranch": "main", "version": "2.1.0",
+            "userType": "external", "isSidechain": False}
+    base.update(kw)
+    print(json.dumps(base))
+rec("user", "u0", message={"role": "user", "content": prompt})
+for i in range(calls):
+    c, o, tu = f"{cmd} #{i}", f"{output} #{i}", f"tu-{sid}-{i}"
+    rec("assistant", f"a{i}", message={"id": f"msg-{sid}-{i}", "role": "assistant",
+        "model": "claude-opus-4-1",
+        "content": [{"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": c}}],
+        "usage": {"input_tokens": 10, "output_tokens": 5}})
+    rec("user", f"r{i}", message={"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tu, "content": o}]},
+        toolUseResult={"stdout": o, "stderr": "", "interrupted": False})
+PY
+}
+
+# A loopback proxy in front of the team server, for faults a real network
+# has: team_proxy_start sets PROXY_URL. Its behaviour is read from
+# $E2E_TMP/proxy.json on every request:
+#   {"sync_pass": N}    forward N more POST /api/v1/sync, then answer 503
+#   {"sync_drop": N}    forward N more, but answer the laptop 502 (lost reply)
+#   {"policy": "FILE"}  answer GET /api/v1/policy with FILE's bytes
+# Absent keys forward everything. $E2E_TMP/proxy.log lists each sync
+# request as "<forwarded|refused|dropped> <bytes>".
+team_proxy_start() {
+    local port
+    port="$(free_port)"
+    PROXY_URL="http://127.0.0.1:$port"
+    echo '{}' >"$E2E_TMP/proxy.json"
+    : >"$E2E_TMP/proxy.log"
+    python3 -I - "$port" "$TEAM_URL" "$E2E_TMP/proxy.json" "$E2E_TMP/proxy.log" \
+        >"$E2E_TMP/proxy.out" 2>&1 <<'PY' &
+import http.server, json, sys, threading, urllib.error, urllib.request
+port, upstream, conf_path, log_path = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+lock = threading.Lock()
+
+def conf():
+    with open(conf_path) as f:
+        return json.load(f)
+
+def save(c):
+    with open(conf_path, "w") as f:
+        json.dump(c, f)
+
+def log(line):
+    with open(log_path, "a") as f:
+        f.write(line + "\n")
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, status, body=b"", ctype="application/json"):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def forward(self, body):
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() in ("authorization", "content-type", "origin")}
+        req = urllib.request.Request(upstream + self.path, data=body,
+                                     method=self.command, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, r.read(), r.headers.get("Content-Type", "")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers.get("Content-Type", "")
+
+    def handle_one(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else None
+        with lock:
+            c = conf()
+            if self.command == "GET" and self.path == "/api/v1/policy" and c.get("policy"):
+                with open(c["policy"], "rb") as f:
+                    return self.reply(200, f.read())
+            action = "forwarded"
+            if self.command == "POST" and self.path == "/api/v1/sync":
+                if "sync_pass" in c:
+                    if c["sync_pass"] <= 0:
+                        action = "refused"
+                    else:
+                        c["sync_pass"] -= 1
+                        save(c)
+                elif "sync_drop" in c and c["sync_drop"] > 0:
+                    c["sync_drop"] -= 1
+                    save(c)
+                    action = "dropped"
+                log(f"{action} {n}")
+        if action == "refused":
+            return self.reply(503, b'{"error":"unavailable"}')
+        status, data, ctype = self.forward(body)
+        if action == "dropped":
+            return self.reply(502, b'{"error":"bad gateway"}')
+        self.reply(status, data, ctype or "application/json")
+
+    do_GET = do_POST = handle_one
+
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+    PROXY_PID=$!
+    if ! wait_for "[[ \$(curl -s -o /dev/null -w '%{http_code}' '$PROXY_URL/api/v1/meta') != 000 ]]" 15; then
+        echo "e2e: the proxy didn't start: $(cat "$E2E_TMP/proxy.out")" >&2
+        exit 2
+    fi
 }
