@@ -5,7 +5,7 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Added
-- **The demo shows recording live.** `helmlock demo` loads its history, then plays the "Add Stripe checkout" session one transcript line every two seconds, starting a few seconds after launch. The open UI updates as it arrives, and the critical "secret sent after possible prompt injection" finding appears the moment the agent sends the key.
+- **The demo shows recording live.** `helmlock demo` loads its history, then plays the "Add Stripe checkout" session one transcript line every 1.5 seconds, starting a few seconds after launch. The open UI updates as it arrives, and the critical "secret sent after possible prompt injection" finding appears the moment the agent sends the key.
 
 ### Changed
 - The app looks like helmlock.dev: Space Grotesk for page titles, the wordmark and the overview's numbers; crisp 1px borders and smaller corners on cards, tables and lists; monospace severity badges; the sidebar on the page background.

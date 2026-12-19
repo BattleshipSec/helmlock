@@ -207,7 +207,7 @@ pub fn write_sessions_live(projects: &Path, now: i64) -> std::io::Result<LiveSes
 
 /// Pause before the first live line, and between lines.
 pub const LIVE_DELAY_MS: i64 = 8_000;
-pub const LIVE_PACE_MS: i64 = 2_000;
+pub const LIVE_PACE_MS: i64 = 1_500;
 
 /// A session to play live: the transcript file and its lines, timestamped
 /// for when each is written (`now + LIVE_DELAY_MS + i * LIVE_PACE_MS`).
