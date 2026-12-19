@@ -164,6 +164,10 @@ while IFS=$'\t' read -r where mode line; do
     if [[ $code -eq 2 && "$path" == "policy test" && "$out" == *"Decision:"* ]]; then
         code=0
     fi
+    # `search` on the throwaway data dir has nothing to search yet (exit 1).
+    if [[ $code -eq 1 && "$path" == "search" && "$out" == *"Nothing recorded yet"* ]]; then
+        code=0
+    fi
     if [[ $code -ne 0 ]]; then
         fail "$where: exit $code" "$line" "$(printf '%s' "$out" | tail -5)"
     fi
