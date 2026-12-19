@@ -45,8 +45,10 @@ expect_contains "$out" "NOT VERIFIED: the bundle was signed by key $EV_KEY_ID, n
 hl evidence verify --expect-key "$other" good.json
 expect_rc 1
 expect_contains "$out" "not the expected key"
-# A prefix of the right key id isn't the key.
-hv --expect-key "${EV_FPR:0:15}0" good.json
+# A prefix of the right key id isn't the key. The last digit must differ
+# from the real one, or the "wrong" key is the real prefix (1 run in 16).
+[[ "${EV_FPR:15:1}" == 0 ]] && alt=1 || alt=0
+hv --expect-key "${EV_FPR:0:15}$alt" good.json
 [[ "$rc" != 0 ]] || fail "a 16-digit non-prefix verified"
 
 # --- Bad usage: exit 2 and a hint, never "verified" -------------------------------
