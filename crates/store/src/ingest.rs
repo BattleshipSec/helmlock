@@ -44,6 +44,9 @@ pub struct IngestWriter<'a> {
     repos: std::collections::HashMap<String, Option<String>>,
     in_tx: bool,
     touched: BTreeSet<String>,
+    /// Session context folds for the provenance rules, for the current
+    /// transaction (nothing else writes during it).
+    pub(crate) contexts: crate::context::ContextCache,
 }
 
 impl<'a> IngestWriter<'a> {
@@ -59,6 +62,7 @@ impl<'a> IngestWriter<'a> {
             repos: std::collections::HashMap::new(),
             in_tx: false,
             touched: BTreeSet::new(),
+            contexts: Default::default(),
         }
     }
 
@@ -114,7 +118,14 @@ impl<'a> IngestWriter<'a> {
             origin: class.origin,
             context: None,
         };
-        crate::risk::tag_event(self.conn, rules, &input, e.id.as_str(), e.timestamp)?;
+        crate::risk::tag_event(
+            self.conn,
+            rules,
+            &mut self.contexts,
+            &input,
+            e.id.as_str(),
+            e.timestamp,
+        )?;
         Ok(())
     }
 
@@ -153,6 +164,8 @@ impl<'a> IngestWriter<'a> {
     fn begin(&mut self) -> Result<(), Error> {
         if !self.in_tx {
             self.conn.execute_batch("BEGIN IMMEDIATE")?;
+            // Others may have written since the last transaction.
+            self.contexts.clear();
             self.in_tx = true;
         }
         Ok(())
@@ -239,6 +252,9 @@ impl<'a> IngestWriter<'a> {
         }
         for e in &obs.events {
             let upsert = insert_event(self.conn, e)?;
+            if matches!(upsert, Upsert::Inserted | Upsert::Merged) {
+                self.contexts.touched(self.conn, e.id.as_str())?;
+            }
             // Secret sightings come from the unredacted event (values are
             // only ever fingerprinted), before the rules run.
             let flow = match (self.secret_key, &upsert) {
@@ -276,7 +292,12 @@ impl<'a> IngestWriter<'a> {
                     // Another source filled fields: re-check rules on the
                     // merged row (tags only accumulate) and re-index it.
                     if let Some(rules) = self.rules {
-                        crate::risk::tag_stored(self.conn, rules, e.id.as_str())?;
+                        crate::risk::tag_stored(
+                            self.conn,
+                            rules,
+                            &mut self.contexts,
+                            e.id.as_str(),
+                        )?;
                     }
                     crate::search::index_event(self.conn, e.id.as_str())?;
                 }
@@ -287,7 +308,7 @@ impl<'a> IngestWriter<'a> {
         // Changes reported for events stored earlier: re-evaluate those.
         if let Some(rules) = self.rules {
             for id in tool_changes.into_keys() {
-                crate::risk::tag_stored(self.conn, rules, &id)?;
+                crate::risk::tag_stored(self.conn, rules, &mut self.contexts, &id)?;
             }
         }
         if let Some(u) = &obs.usage {

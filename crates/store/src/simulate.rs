@@ -135,6 +135,8 @@ pub fn simulate(
     let mut seen = MemorySeen::default();
     let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
     let mut sim = Simulation::default();
+    // Read-only and in order: one fold per session.
+    let mut contexts = crate::context::ContextCache::default();
     for row in rows {
         let (id, ts, kind, tool, input_preview, input_blob, file, output, session, project): Row =
             row?;
@@ -169,7 +171,7 @@ pub fn simulate(
             context: None,
         };
         let view = if rules.wants_context(&ri) {
-            Some(crate::context::view(conn, &id, ts, &ri)?)
+            Some(crate::context::view(conn, &mut contexts, &id, ts, &ri)?)
         } else {
             None
         };
