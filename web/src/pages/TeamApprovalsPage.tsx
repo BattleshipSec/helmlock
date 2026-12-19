@@ -5,6 +5,7 @@ import { ShieldCheck } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { Loading, QueryError } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { PageBody, PageHeader } from "@/components/ui/PageHeader";
 import { answerTeamApproval, fetchTeamApprovals, type ApprovalScope, type TeamApproval } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 
@@ -22,40 +23,40 @@ export function TeamApprovalsPage() {
   const pending = approvals.filter((a) => a.status === "pending");
   const done = approvals.filter((a) => a.status !== "pending");
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
-      <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
-        <header>
-          <h1 className="text-xl font-semibold tracking-tight">Team approvals</h1>
-          <p className="text-sm text-muted-foreground">
+    <PageBody>
+      <PageHeader
+        title="Team approvals"
+        description={
+          <>
             A teammate&apos;s agent wants to do something your organization&apos;s policy sends to the team. Read why,
             then decide. You can&apos;t answer your own requests.
-          </p>
-        </header>
-        {pending.length === 0 ? (
-          <EmptyState icon={<ShieldCheck />} title="Nothing waiting">
-            Requests appear here while a teammate&apos;s `helmlock up` runs.
-          </EmptyState>
-        ) : (
-          <ul className="space-y-4">
-            {pending.map((a) => (
-              <TeamApprovalCard key={a.id} a={a} own={a.requester_id === me} />
+          </>
+        }
+      />
+      {pending.length === 0 ? (
+        <EmptyState icon={<ShieldCheck />} title="Nothing waiting">
+          Requests appear here while a teammate&apos;s <code className="font-mono">helmlock up</code> runs.
+        </EmptyState>
+      ) : (
+        <ul className="space-y-4">
+          {pending.map((a) => (
+            <TeamApprovalCard key={a.id} a={a} own={a.requester_id === me} />
+          ))}
+        </ul>
+      )}
+      {done.length > 0 ? (
+        <section aria-label="Recent answers" className="space-y-2">
+          <h2 className="text-sm font-medium">Last 24 hours</h2>
+          <ul className="space-y-1 text-xs text-muted-foreground">
+            {done.map((a) => (
+              <li key={a.id}>
+                <span className="font-mono">{a.id}</span> · {a.requester} · {a.status}
+              </li>
             ))}
           </ul>
-        )}
-        {done.length > 0 ? (
-          <section aria-label="Recent answers" className="space-y-2">
-            <h2 className="text-sm font-medium">Last 24 hours</h2>
-            <ul className="space-y-1 text-xs text-muted-foreground">
-              {done.map((a) => (
-                <li key={a.id}>
-                  <span className="font-mono">{a.id}</span> · {a.requester} · {a.status}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-      </div>
-    </div>
+        </section>
+      ) : null}
+    </PageBody>
   );
 }
 

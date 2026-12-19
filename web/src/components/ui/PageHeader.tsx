@@ -20,7 +20,7 @@ export function PageHeader({
           <h1 className="text-page font-semibold tracking-tight">{title}</h1>
           {description ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p> : null}
         </div>
-        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
       {children}
     </header>
@@ -28,12 +28,27 @@ export function PageHeader({
 }
 
 /** Standard page body: scrolls, centered, generous whitespace. */
-export function PageBody({ children, width = "default" }: { children: ReactNode; width?: "default" | "narrow" | "wide" }) {
+export function PageBody({
+  children,
+  width = "default",
+  region,
+}: {
+  children: ReactNode;
+  width?: "default" | "narrow" | "wide";
+  /**
+   * Names the scrolling area and makes it focusable, for pages with nothing
+   * else to focus, so keyboard users can still scroll them.
+   */
+  region?: string;
+}) {
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div
+      className="min-h-0 flex-1 overflow-auto"
+      {...(region ? { role: "region", "aria-label": region, tabIndex: 0 } : {})}
+    >
       <div
         className={
-          "mx-auto w-full space-y-8 px-6 py-8 " +
+          "mx-auto w-full space-y-8 px-4 py-6 sm:px-6 sm:py-8 " +
           (width === "narrow" ? "max-w-3xl" : width === "wide" ? "max-w-7xl" : "max-w-6xl")
         }
       >

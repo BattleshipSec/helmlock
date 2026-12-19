@@ -219,12 +219,14 @@ function Collapsible({
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="min-w-0 flex-1">
-      <div className="flex min-w-0 items-center gap-2">
+      {/* The aside (exit code, time) wraps under the header when there's no
+          room, instead of covering the tool name. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="flex min-w-0 grow basis-40 items-center gap-2 overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {open ? (
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
@@ -581,7 +583,7 @@ function DataChips({ call, result }: { call: AgentEvent; result: AgentEvent | nu
           className={cn(
             "rounded-full border px-2 py-0.5",
             c === "secret" || c === "credential" || c === "pii"
-              ? "border-risk-medium/40 bg-risk-medium/10 text-risk-medium"
+              ? "border-risk-medium/40 bg-risk-medium/10 text-risk-medium-ink"
               : "text-muted-foreground",
           )}
           title="Kind of data"

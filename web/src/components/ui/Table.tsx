@@ -19,7 +19,7 @@ export function Th({ className, ...rest }: ThHTMLAttributes<HTMLTableCellElement
     <th
       scope="col"
       className={cn(
-        "border-b bg-muted/40 px-4 py-2.5 text-left text-meta font-medium whitespace-nowrap text-muted-foreground",
+        "border-b bg-muted/40 px-3 py-2.5 text-left text-meta font-medium whitespace-nowrap text-muted-foreground sm:px-4",
         className,
       )}
       {...rest}
@@ -57,5 +57,5 @@ export function SortTh({
 }
 
 export function Td({ className, ...rest }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn("border-b border-border/60 px-4 py-3 align-top", className)} {...rest} />;
+  return <td className={cn("border-b border-border/60 px-3 py-3 align-top sm:px-4", className)} {...rest} />;
 }

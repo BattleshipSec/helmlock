@@ -35,11 +35,11 @@ export function Chip({
 }
 
 const RISK_CLASS: Record<Exclude<Severity, "none">, string> = {
-  critical: "border-risk-critical/40 bg-risk-critical/15 text-risk-critical",
-  high: "border-risk-high/40 bg-risk-high/15 text-risk-high",
-  medium: "border-risk-medium/40 bg-risk-medium/15 text-risk-medium",
-  low: "border-risk-low/40 bg-risk-low/15 text-risk-low",
-  info: "border-risk-info/40 bg-risk-info/15 text-risk-info",
+  critical: "border-risk-critical/40 bg-risk-critical/15 text-risk-critical-ink",
+  high: "border-risk-high/40 bg-risk-high/15 text-risk-high-ink",
+  medium: "border-risk-medium/40 bg-risk-medium/15 text-risk-medium-ink",
+  low: "border-risk-low/40 bg-risk-low/15 text-risk-low-ink",
+  info: "border-risk-info/40 bg-risk-info/15 text-risk-info-ink",
 };
 
 /** Risk severity badge. Renders nothing for `none`. */
@@ -53,7 +53,7 @@ export function RiskBadge({ severity, count }: { severity: Severity; count?: num
       )}
     >
       {severity}
-      {count != null && count > 1 ? <span className="font-normal opacity-80">×{count}</span> : null}
+      {count != null && count > 1 ? <span className="font-normal">×{count}</span> : null}
     </span>
   );
 }

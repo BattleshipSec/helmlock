@@ -18,6 +18,9 @@ All notable changes to helmlock are recorded here. The format follows [Keep a Ch
 - The exit-code note moved from the replay's toolbar into a tooltip on each exit-code chip (keyboard-focusable).
 - The causal chain uses the Violet night theme's tokens instead of fixed colors.
 - The `developer-safe` preset asks before reading `.env` files (it used to warn).
+- **Phones and narrow windows:** the session header, the replay's cards, the Sessions, Findings and Files tables and the overview's top findings no longer squeeze text to a word per line, overlap, or scroll sideways at phone widths; columns that don't fit move under the main text instead.
+- Risk badges and other risk-colored text are darker in light mode (and lighter in dark mode) so they meet WCAG AA contrast.
+- Approvals, Team approvals, Your computers and Access log use the same page header and tables as the other pages. The team sign-in page follows dark mode.
 
 ### Security
 - **Rules see inside wrappers.** Policy rules now match the commands inside `bash -c`/`sh -lc` (and zsh, dash, ksh), `eval`, `powershell -EncodedCommand`, base64 piped to a shell, `find -exec` and variables assigned on the same line, with the same unwrapping self-protection already used. `bash -c 'rm -rf ~'`, `sh -c 'git push --force'`, `eval "rm -rf ~"` and `F=.env; cat $F` used to match no rule. Evidence shows the command line as written.

@@ -87,7 +87,7 @@ export function CommandPalette({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[15vh]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-3 pt-[15vh]" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"

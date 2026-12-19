@@ -27,10 +27,12 @@ import { cn } from "@/lib/utils";
 const ROW_HEIGHT = 60;
 // Rows are virtualized, so each is its own grid; tracks must be fixed to line
 // up. Session flexes and takes all the room left; the others are sized to their
-// content. Columns appear as the screen widens: Actions and Files from `md`,
-// Duration from `lg`, Model and Cost from `xl`.
+// content. Columns appear as the screen widens: Started from `sm` (on phones
+// it goes under the title), Actions and Files from `md`, Duration from `lg`,
+// Model and Cost from `xl`. Started fits "Dec 19, 08:44 AM" uncut.
 const GRID =
-  "grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_6.5rem_6rem] md:grid-cols-[minmax(0,1fr)_6.5rem_3.5rem_2.5rem_6rem] lg:grid-cols-[minmax(0,1fr)_6.5rem_4rem_3.5rem_2.5rem_6rem] xl:grid-cols-[minmax(0,1fr)_6.5rem_4rem_6rem_3.5rem_2.5rem_6rem_3.5rem]";
+  "grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_7.5rem_6rem] md:grid-cols-[minmax(0,1fr)_7.5rem_3.5rem_2.5rem_6rem] lg:grid-cols-[minmax(0,1fr)_7.5rem_4rem_3.5rem_2.5rem_6rem] xl:grid-cols-[minmax(0,1fr)_7.5rem_4rem_6rem_3.5rem_2.5rem_6rem_3.5rem]";
+const SM = "hidden sm:block";
 const MD = "hidden md:block";
 const LG = "hidden lg:block";
 const XL = "hidden xl:block";
@@ -85,8 +87,9 @@ function SessionRow({ s, active, owner }: { s: Session; active: boolean; owner?:
             </span>
           ) : null}
         </div>
+        <Clip text={formatDateTime(s.started_at)} className="text-xs text-muted-foreground tabular-nums sm:hidden" />
       </div>
-      <Clip text={formatDateTime(s.started_at)} className="text-xs text-muted-foreground tabular-nums" />
+      <Clip text={formatDateTime(s.started_at)} className={cn(SM, "text-xs text-muted-foreground tabular-nums")} />
       <div className={cn(LG, "truncate text-xs text-muted-foreground tabular-nums")}>{formatDuration(duration)}</div>
       <div className={cn(XL, "min-w-0")} title={models.join(", ")}>
         {models[0] ? (
@@ -274,8 +277,8 @@ export function SessionsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="mx-auto w-full max-w-7xl px-6 pt-8 pb-6">{header(true)}</div>
-      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-3 px-6 pb-8">
+      <div className="mx-auto w-full max-w-7xl px-4 pt-6 pb-6 sm:px-6 sm:pt-8">{header(true)}</div>
+      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-3 px-4 pb-6 sm:px-6 sm:pb-8">
         <p className="flex flex-wrap items-center gap-x-3 text-meta text-muted-foreground" aria-live="polite">
           <span>
             {shown.length === sessions.length
@@ -290,7 +293,7 @@ export function SessionsPage() {
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-border">
           <div className={cn(GRID, "border-b bg-muted/40 px-4 py-2.5 text-meta font-medium text-muted-foreground")}>
             <div>Session</div>
-            <div>Started</div>
+            <div className={SM}>Started</div>
             <div className={LG}>Duration</div>
             <div className={XL}>Model</div>
             <div className={cn(MD, "text-right")}>Actions</div>
