@@ -13,7 +13,7 @@
 #   actions-recent  actions with the default bounds;
 #   actions-half    actions with max_backlog at half of them.
 # Every event exactly once and nothing else, batches at most 1 MB as sent,
-# the age bound never drops an event newer than 7 days, the count bound
+# the age bound drops exactly the events older than 7 days, the count bound
 # keeps the newest, drops are recorded, a second flush sends nothing,
 # `sinks list` stays quick, and with `helmlock up` running a new decision
 # reaches the collector within seconds ("delivers every few seconds").
@@ -170,8 +170,9 @@ if bad: sys.exit("; ".join(bad))' "$E2E_TMP/expected.json" "$E2E_TMP/file.ndjson
     || fail "full export"
 
 # ---- The age bound (7 days by default). Every event newer than 7 days
-# arrives (a margin of 10 minutes around the cut-off); older ones may be
-# dropped. Findings: severity low and up; actions: all of them.
+# arrives and none older is sent (a margin of 10 minutes around the
+# cut-off), wherever it's stored. Findings: severity low and up; actions:
+# all of them.
 siem_py 'exp=json.load(open(sys.argv[1])); now=int(sys.argv[4]); cut=now-7*86400000+600000
 rank={"finding": lambda r: r, "decision": lambda r: {"block":4,"ask":3,"warn":2,"guide":2}.get(r,1),
       "approval": lambda r: 3 if r else 1,
@@ -190,6 +191,8 @@ for k in rank:
     recent=sum(1 for t in ts if t>cut)
     sent_recent=sum(1 for t in got.get(k,[]) if t>cut)
     if sent_recent < recent: bad.append("%s: %d of %d events newer than 7 days arrived" % (k, sent_recent, recent))
+    too_old=sum(1 for t in got.get(k,[]) if t<cut-1200000)
+    if too_old: bad.append("%s: %d events older than 7 days were sent" % (k, too_old))
     print("  age bound, %s: %d sent, %d newer than 7 days, %d eligible" % (k, len(got.get(k,[])), recent, len(ts)))
 if bad: sys.exit("; ".join(bad))' "$E2E_TMP/expected.json" "$MOCK_DIR/requests.ndjson" "$E2E_TMP/actions-recent.ndjson" "$flush_started" \
     || fail "age bound"

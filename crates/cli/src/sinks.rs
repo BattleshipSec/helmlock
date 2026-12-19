@@ -13,8 +13,8 @@
 //!   is quarantined.
 //! - **Bounded backlog:** past `max_backlog` events or `max_age_days`, the
 //!   oldest are dropped and an `integrity.sink_backlog_dropped` event says
-//!   how many. The age limit only drops old rows before the first recent
-//!   one (rows aren't stored in time order), so a recent event never is.
+//!   how many. Rows aren't stored in time order, so the age limit is
+//!   checked per event: a recent event stored before an old one is kept.
 //! - **Never on the hook path:** the hook doesn't read `sinks.toml`. `helmlock
 //!   up` runs the dispatcher in its own thread; `helmlock sinks flush`
 //!   runs it once.
@@ -907,6 +907,38 @@ fn bound_backlog(store: &Store, s: &SinkConfig, ty: EventType, cursor: &mut i64,
     dropped
 }
 
+/// Count and record events dropped by the backlog bounds.
+fn note_dropped(
+    root: &Path,
+    s: &SinkConfig,
+    ty: EventType,
+    dropped: i64,
+    now: i64,
+    st: &mut SinkState,
+    report: &mut Vec<String>,
+) {
+    if dropped <= 0 {
+        return;
+    }
+    st.dropped += dropped as u64;
+    let _ = helmlock_hooks::record_integrity(
+        root,
+        "sink_backlog_dropped",
+        None,
+        format!(
+            "sink {}: dropped the oldest {dropped} {} events (backlog bound)",
+            s.id,
+            ty.as_str()
+        ),
+        now,
+    );
+    report.push(format!(
+        "sink {}: dropped {dropped} old {} events",
+        s.id,
+        ty.as_str()
+    ));
+}
+
 /// One dispatcher pass over every sink. Returns a line per notable change.
 pub fn run_once(root: &Path, now: i64) -> Vec<String> {
     run_once_with(root, now, &|k| std::env::var(k).ok())
@@ -942,28 +974,10 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
         }
         let min = siem::severity_rank(&s.min_severity);
         let mut stopped: Option<Outcome> = None;
+        let cut = now.saturating_sub(s.max_age_days.unwrap_or(7).saturating_mul(86_400_000));
         'types: for ty in &s.events {
             let mut cursor = st.cursors.get(ty).copied().unwrap_or(0);
-            let dropped = bound_backlog(&store, s, *ty, &mut cursor, now);
-            if dropped > 0 {
-                st.dropped += dropped as u64;
-                let _ = helmlock_hooks::record_integrity(
-                    root,
-                    "sink_backlog_dropped",
-                    None,
-                    format!(
-                        "sink {}: dropped the oldest {dropped} {} events (backlog bound)",
-                        s.id,
-                        ty.as_str()
-                    ),
-                    now,
-                );
-                report.push(format!(
-                    "sink {}: dropped {dropped} old {} events",
-                    s.id,
-                    ty.as_str()
-                ));
-            }
+            let mut dropped = bound_backlog(&store, s, *ty, &mut cursor, now);
             loop {
                 let Ok(page) = helmlock_store::siem::fetch(conn, *ty, cursor, PAGE) else {
                     break;
@@ -972,10 +986,12 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
                     break;
                 }
                 let last = page.last().map(|(r, _)| *r).unwrap_or(cursor);
-                let wanted: Vec<(i64, SecurityEvent)> = page
+                // Past the age limit, wherever it's stored: rows aren't in
+                // time order, so the bound above only skips the old prefix.
+                let (old, wanted): (Vec<_>, Vec<_>) = page
                     .into_iter()
                     .filter(|(_, e)| siem::severity_rank(&e.severity) >= min)
-                    .collect();
+                    .partition(|(_, e)| e.time <= cut);
                 for batch in batches(s, wanted) {
                     let (upto, outcome) = send_batch(root, s, &mut st, &batch, env);
                     if let Some(u) = upto {
@@ -984,13 +1000,17 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
                     if let Some(o) = outcome {
                         stopped = Some(o);
                         st.cursors.insert(*ty, cursor);
+                        dropped += old.iter().filter(|(r, _)| *r <= cursor).count() as i64;
+                        note_dropped(root, s, *ty, dropped, now, &mut st, &mut report);
                         break 'types;
                     }
                 }
+                dropped += old.len() as i64;
                 cursor = cursor.max(last);
                 st.cursors.insert(*ty, cursor);
             }
             st.cursors.insert(*ty, cursor);
+            note_dropped(root, s, *ty, dropped, now, &mut st, &mut report);
         }
         match stopped {
             None => {
@@ -1506,13 +1526,13 @@ mod tests {
     }
 
     /// Rows aren't stored in time order (importing older history appends
-    /// it): the age bound drops only the old rows before the first recent
-    /// one, never a recent row.
+    /// it): the age bound drops the old rows wherever they are, and never a
+    /// recent one.
     #[test]
     fn the_age_bound_never_drops_a_recent_event() {
         let day = 86_400_000;
         for (ages, sent, dropped) in [
-            ([0, 30, 0], 3, 0), // new, old, new: the old one is sent, not dropped
+            ([0, 30, 0], 2, 1), // new, old, new: only the old one is dropped
             ([30, 30, 0], 1, 2),
             ([30, 30, 30], 0, 3),
         ] {

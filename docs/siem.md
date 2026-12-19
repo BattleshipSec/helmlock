@@ -166,7 +166,7 @@ Every rule has positive and negative fixtures, checked in every CI run. To conve
   - **Temporary** (network, 429, 5xx): exponential backoff with jitter, up to 10 minutes. `Retry-After` is honored.
   - **Configuration** (401, 403, 404, missing credentials): the sink **pauses**, and `helmlock doctor` and `sinks list` say why. It resumes as soon as its settings in `sinks.toml` change.
   - **Refused payload** (400, 413, 422): the batch is split until the bad event is found. That event is **quarantined** in `sinks/<id>.quarantine.ndjson` and delivery goes on.
-- **Bounded backlog:** past `max_backlog` events or `max_age_days`, the oldest are dropped, and an `integrity` event (`sink_backlog_dropped`) records how many. Events aren't always stored in time order (importing older history adds it after newer events), so the age limit drops old events only up to the first one within the limit: a recent event is never dropped, and an old one stored after it is still sent.
+- **Bounded backlog:** past `max_backlog` events or `max_age_days`, the oldest are dropped, and an `integrity` event (`sink_backlog_dropped`) records how many. The age limit applies to each event's own time, so importing older history later doesn't drop the newer events stored before it.
 - **Never on the hook path:** the hook doesn't read `sinks.toml`, and a test runs the hook with a dead sink configured. The dispatcher runs in its own thread in `helmlock up`.
 
 ## What leaves (and what doesn't)

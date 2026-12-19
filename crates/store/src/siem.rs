@@ -319,7 +319,7 @@ pub fn backlog(conn: &Connection, ty: EventType, after: i64) -> Result<(i64, Opt
 /// `ts` (to skip the part of a backlog past its age limit). Rows aren't
 /// stored in time order (an import of older history comes after newer
 /// rows), so this stops at the first newer row: nothing within the limit
-/// is ever skipped, and an old row after it is sent rather than dropped.
+/// is ever skipped. (The dispatcher checks the rows after it one by one.)
 pub fn old_prefix_end(conn: &Connection, ty: EventType, after: i64, ts: i64) -> Result<i64, Error> {
     let (table, col, only) = rows_of(ty);
     let newer: Option<i64> = conn.query_row(
