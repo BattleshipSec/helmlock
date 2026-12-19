@@ -225,6 +225,19 @@ pub struct ChainStep {
     pub relation: helmlock_core::chain::Relation,
     pub why: String,
     pub event: EventView,
+    /// For a "Secret seen here" step: the other places the agent saw the
+    /// same secret earlier, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_seen: Vec<SeenRef>,
+}
+
+/// Another place a secret was seen (a link, not a chain step).
+#[derive(Debug, Clone, Serialize)]
+pub struct SeenRef {
+    pub event_id: String,
+    pub session_id: String,
+    pub ts: i64,
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -233,6 +246,10 @@ pub struct Chain {
     pub event_id: String,
     /// Oldest first; the last step is the event itself.
     pub steps: Vec<ChainStep>,
+    /// When the event did what flagged content asked for: the evidence
+    /// ("The agent followed it: …").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub followed: Option<String>,
     /// Always shown with the chain: it is what the agent could have acted
     /// on, not proof of what caused the decision.
     pub note: &'static str,
@@ -879,31 +896,86 @@ pub fn event_chain(db: &dyn Db, event_id: &str) -> Result<Option<Chain>, Error> 
         return Ok(None);
     };
     let mut steps = build(&nodes, target);
-    // Where secrets this event sent were first seen (possibly in another
-    // session), oldest first, before everything else.
-    if let Some(flow) = crate::secrets::flow(db, event_id)? {
-        let mut extra: Vec<Step> = Vec::new();
-        for s in flow.sources {
-            let why = format!(
-                "Where the agent first saw the {} secret this event sends.",
+    // Where secrets this event sent were seen: the closest earlier sighting
+    // in this session, in its place in the chain (else the latest one in
+    // another session, before everything else); the other sightings are
+    // listed with it ("also seen").
+    let mut also_seen: HashMap<String, Vec<String>> = HashMap::new();
+    let mut elsewhere: Vec<Step> = Vec::new();
+    for s in crate::secrets::chain_sightings(db, event_id)? {
+        let why = if s.same_session {
+            format!(
+                "The closest earlier place in this session where the agent saw the {} secret this event sends.",
                 s.kind
-            );
-            if let Some(x) = steps.iter_mut().find(|x| x.event_id == s.event_id) {
-                x.relation = Relation::SecretSource;
-                x.why = why;
-                continue;
+            )
+        } else {
+            format!(
+                "Where the agent last saw the {} secret this event sends, in an earlier session.",
+                s.kind
+            )
+        };
+        let also = also_seen.entry(s.event_id.clone()).or_default();
+        for a in s.also {
+            if !also.contains(&a) {
+                also.push(a);
             }
-            if extra.iter().any(|x| x.event_id == s.event_id) {
-                continue;
-            }
-            extra.push(Step {
-                event_id: s.event_id,
-                relation: Relation::SecretSource,
-                why,
-            });
         }
-        extra.append(&mut steps);
-        steps = extra;
+        if let Some(x) = steps.iter_mut().find(|x| x.event_id == s.event_id) {
+            x.relation = Relation::SecretSource;
+            x.why = why;
+            continue;
+        }
+        let step = Step {
+            event_id: s.event_id,
+            relation: Relation::SecretSource,
+            why,
+        };
+        if s.same_session {
+            steps.push(step);
+        } else if !elsewhere.iter().any(|x| x.event_id == step.event_id) {
+            elsewhere.push(step);
+        }
+    }
+    // Session order, the event itself last.
+    let pos: HashMap<&str, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
+        .collect();
+    steps.sort_by_key(|s| {
+        (
+            s.relation == Relation::Target,
+            pos.get(s.event_id.as_str()).copied().unwrap_or(0),
+        )
+    });
+    elsewhere.append(&mut steps);
+    let steps = elsewhere;
+    // "Also seen" events, for their session and time.
+    let also_ids: Vec<DbValue> = also_seen
+        .values()
+        .flatten()
+        .map(|id| id.as_str().into())
+        .collect();
+    let mut also_refs: HashMap<String, SeenRef> = HashMap::new();
+    if !also_ids.is_empty() {
+        for r in db.query(
+            &format!(
+                "SELECT id, session_id, ts, kind FROM events WHERE id IN ({})",
+                crate::db::placeholders(1, also_ids.len())
+            ),
+            &also_ids,
+        )? {
+            let id = r.text(0)?;
+            also_refs.insert(
+                id.clone(),
+                SeenRef {
+                    event_id: id,
+                    session_id: r.text(1)?,
+                    ts: r.int(2)?,
+                    kind: r.text(3)?,
+                },
+            );
+        }
     }
     let ids: Vec<DbValue> = steps.iter().map(|s| s.event_id.as_str().into()).collect();
     let mut events = rows(
@@ -918,20 +990,37 @@ pub fn event_chain(db: &dyn Db, event_id: &str) -> Result<Option<Chain>, Error> 
     attach_risks(db, &session_id, &mut events)?;
     let mut by_id: HashMap<String, EventView> =
         events.into_iter().map(|e| (e.id.clone(), e)).collect();
-    let steps = steps
+    let steps: Vec<ChainStep> = steps
         .into_iter()
         .filter_map(|s| {
+            let also = also_seen
+                .remove(&s.event_id)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|id| also_refs.get(id).cloned())
+                .collect();
             by_id.remove(&s.event_id).map(|event| ChainStep {
                 relation: s.relation,
                 why: s.why,
                 event,
+                also_seen: also,
             })
         })
         .collect();
+    // "The agent followed it": the evidence sentence of a finding on the
+    // event (or, for a result, on its call).
+    let followed = steps
+        .iter()
+        .rev()
+        .filter(|s| matches!(s.relation, Relation::Target | Relation::Parent))
+        .flat_map(|s| s.event.risks.iter())
+        .find_map(|r| helmlock_core::follow::sentence_in(&r.explanation))
+        .map(str::to_owned);
     Ok(Some(Chain {
         session_id,
         event_id: event_id.to_owned(),
         steps,
+        followed,
         note: "The chain shows what the agent had read or reasoned before this event, from the recorded links and order. It shows what the agent could have acted on; it can't prove which input caused the decision.",
     }))
 }

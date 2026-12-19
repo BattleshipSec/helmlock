@@ -377,6 +377,15 @@ export interface ChainStep {
   relation: ChainRelation;
   why: string;
   event: AgentEvent;
+  /** For a "Secret seen here" step: the other earlier sightings, oldest first. */
+  also_seen?: SeenRef[];
+}
+
+export interface SeenRef {
+  event_id: string;
+  session_id: string;
+  ts: number;
+  kind: string;
 }
 
 export interface Chain {
@@ -384,6 +393,8 @@ export interface Chain {
   event_id: string;
   steps: ChainStep[];
   note: string;
+  /** "The agent followed it: …" when the event did what flagged content asked for. */
+  followed?: string;
 }
 
 export function fetchChain(eventId: string): Promise<Chain> {
