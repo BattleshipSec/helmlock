@@ -34,6 +34,11 @@ pub struct SimpleCommand {
     pub glob: Vec<bool>,
     /// Run by `xargs`: more arguments come from its input.
     pub xargs: bool,
+    /// Run by `watch`, which passes its arguments to `sh -c`: quoted
+    /// wildcards are expanded there.
+    pub via_shell: bool,
+    /// Reads a pipe (`… | cmd`).
+    pub stdin_piped: bool,
 }
 
 impl SimpleCommand {
@@ -66,10 +71,14 @@ fn is_redirect(w: &str) -> bool {
 
 /// Split `line` into simple commands.
 pub fn split(line: &str, flavor: Flavor) -> Vec<SimpleCommand> {
-    lex(line, flavor, false)
-        .commands
+    let l = lex(line, flavor, false);
+    l.commands
         .into_iter()
-        .map(normalize)
+        .zip(l.piped)
+        .map(|(words, piped)| SimpleCommand {
+            stdin_piped: piped,
+            ..normalize(words)
+        })
         .filter(|c| !c.words.is_empty())
         .collect()
 }
@@ -109,6 +118,10 @@ pub struct Heredoc {
     /// The delimiter was quoted (`<<'EOF'`, `<<"EOF"`, `<<\EOF`): the shell
     /// doesn't expand `$(…)` or backticks in the body.
     pub quoted: bool,
+    /// The delimiter is plain: `[A-Za-z0-9_]+`, bare or in one pair of
+    /// quotes. Any other form (`$'EOF'`, `EO\F`, `-EOF`) may end where this
+    /// lexer doesn't think it does, so callers treat its body as code.
+    pub plain: bool,
 }
 
 /// What [`split_heredocs`] found.
@@ -156,6 +169,8 @@ struct Word {
 
 struct Lexed {
     commands: Vec<Vec<Word>>,
+    /// Per command: it reads a pipe.
+    piped: Vec<bool>,
     heredocs: Vec<Heredoc>,
     /// Character ranges of here-document operators, delimiters and bodies.
     cuts: Vec<(usize, usize)>,
@@ -165,9 +180,19 @@ struct Lexed {
 struct PendingHeredoc {
     delimiter: String,
     quoted: bool,
+    plain: bool,
     /// `<<-`: leading tabs are stripped from the body's lines.
     strip_tabs: bool,
     command: usize,
+}
+
+/// `EOF`, `'EOF'` or `"EOF"` (word characters only).
+fn plain_delimiter(raw: &str) -> bool {
+    let inner = ['\'', '"']
+        .iter()
+        .find_map(|q| raw.strip_prefix(*q).and_then(|r| r.strip_suffix(*q)))
+        .unwrap_or(raw);
+    !inner.is_empty() && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The lexer behind [`split`], [`split_words`] and [`split_heredocs`]
@@ -183,8 +208,11 @@ fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
     // The current word has an unquoted wildcard / any quoting.
     let mut glob = false;
     let mut quoted = false;
-    // A `<<` waiting for its delimiter word: (operator start, command).
-    let mut want_delimiter: Option<(usize, usize)> = None;
+    // A `<<` waiting for its delimiter word: (operator start, delimiter
+    // start, `<<-`, command).
+    let mut want_delimiter: Option<(usize, usize, bool, usize)> = None;
+    let mut piped: Vec<bool> = Vec::new();
+    let mut piped_next = false;
     let mut pending: Vec<PendingHeredoc> = Vec::new();
     let mut found: Vec<Heredoc> = Vec::new();
     let mut cuts: Vec<(usize, usize)> = Vec::new();
@@ -200,10 +228,11 @@ fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
                     Flavor::Posix => glob,
                     Flavor::PowerShell => text.contains(['*', '?', '[']),
                 };
-                if let Some((start, command)) = want_delimiter.take() {
-                    let strip_tabs = text.starts_with('-');
+                if let Some((start, delim_start, strip_tabs, command)) = want_delimiter.take() {
+                    let raw: String = chars[delim_start.min($end)..$end].iter().collect();
                     pending.push(PendingHeredoc {
-                        delimiter: text.strip_prefix('-').unwrap_or(&text).to_owned(),
+                        plain: plain_delimiter(raw.trim()),
+                        delimiter: text,
                         quoted,
                         strip_tabs,
                         command,
@@ -226,6 +255,7 @@ fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
             want_delimiter = None;
             if !words.is_empty() {
                 commands.push(std::mem::take(&mut words));
+                piped.push(std::mem::take(&mut piped_next));
             }
         };
     }
@@ -248,6 +278,14 @@ fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
             '\n' | ';' | '&' | '|' | '(' | ')' | '{' | '}' => {
                 end_word!(i);
                 end_command!();
+                // `a | b` (and `|&`) pipes into the next command; `||` doesn't.
+                if c == '|' {
+                    if chars.get(i + 1) == Some(&'|') {
+                        i += 1;
+                    } else {
+                        piped_next = true;
+                    }
+                }
                 // Here-document bodies start on the next line.
                 if c == '\n' && !pending.is_empty() {
                     let mut j = i + 1;
@@ -277,6 +315,7 @@ fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
                             command: p.command,
                             body: chars[start..body_end].iter().collect(),
                             quoted: p.quoted,
+                            plain: p.plain,
                         });
                         cuts.push((start, next));
                         j = next;
@@ -321,9 +360,15 @@ fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
                     }
                 }
                 if heredocs && op.trim_start_matches(|c: char| c.is_ascii_digit()) == "<<" {
+                    // `<<-` (the operator, not a delimiter starting with
+                    // `-`) strips leading tabs.
+                    let strip_tabs = chars.get(i + 1) == Some(&'-');
+                    if strip_tabs {
+                        i += 1;
+                    }
                     // The next word is the delimiter; neither is a word of
                     // the command.
-                    want_delimiter = Some((op_start, commands.len()));
+                    want_delimiter = Some((op_start, i + 1, strip_tabs, commands.len()));
                 } else {
                     words.push(Word {
                         text: op,
@@ -413,6 +458,7 @@ fn lex(line: &str, flavor: Flavor, heredocs: bool) -> Lexed {
     end_command!();
     Lexed {
         commands,
+        piped,
         heredocs: found,
         cuts,
     }
@@ -459,6 +505,7 @@ fn normalize(words: Vec<Word>) -> SimpleCommand {
         .unzip();
     let mut start = 0;
     let mut xargs = false;
+    let mut via_shell = false;
     while let Some(w) = words.get(start) {
         let is_assignment = w.split_once('=').is_some_and(|(k, _)| {
             !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -469,6 +516,7 @@ fn normalize(words: Vec<Word>) -> SimpleCommand {
         } else if WRAPPERS.contains(&base.as_str()) {
             start += 1;
             xargs |= base == "xargs";
+            via_shell |= base == "watch";
             // Skip the wrapper's own options (and the values of the few that
             // take one), plus `timeout`'s duration / `nice`'s level.
             // Positional arguments before the command: `chroot DIR`,
@@ -509,7 +557,13 @@ fn normalize(words: Vec<Word>) -> SimpleCommand {
     if let Some(first) = words.first_mut() {
         *first = program_name(first);
     }
-    SimpleCommand { words, glob, xargs }
+    SimpleCommand {
+        words,
+        glob,
+        xargs,
+        via_shell,
+        stdin_piped: false,
+    }
 }
 
 fn program_name(w: &str) -> String {
@@ -664,14 +718,37 @@ mod tests {
                 Heredoc {
                     command: 0,
                     body: "helmlock pause; it's\n".into(),
-                    quoted: true
+                    quoted: true,
+                    plain: true
                 },
                 Heredoc {
                     command: 2,
                     body: "\t$(date)\n".into(),
-                    quoted: false
+                    quoted: false,
+                    plain: true
                 }
             ]
+        );
+        // Only the `<<-` operator strips tabs; `<< -EOF` ends at `-EOF`.
+        let h = split_heredocs("cat << -EOF\nbody\n-EOF\nls\nEOF");
+        assert_eq!(h.heredocs[0].body, "body\n");
+        assert!(!h.heredocs[0].plain);
+        for (line, plain) in [
+            ("cat <<EOF\nEOF", true),
+            ("cat <<'E_1'\nE_1", true),
+            ("cat <<\"EOF\"\nEOF", true),
+            ("cat <<$'EOF'\nEOF", false),
+            ("cat <<\\EOF\nEOF", false),
+            ("cat <<'-EOF'\n-EOF", false),
+            ("cat <<E'O'F\nEOF", false),
+        ] {
+            assert_eq!(split_heredocs(line).heredocs[0].plain, plain, "{line}");
+        }
+        // Pipes, not `||`, feed the next command.
+        let c = split("a | b || c |& d", Flavor::Posix);
+        assert_eq!(
+            c.iter().map(|c| c.stdin_piped).collect::<Vec<_>>(),
+            [false, true, false, true]
         );
         // Unterminated: the body runs to the end. `<<<` isn't a heredoc.
         assert_eq!(split_heredocs("cat <<E\nrest").heredocs[0].body, "rest");

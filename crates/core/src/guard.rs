@@ -614,11 +614,7 @@ fn rebased(c: &SimpleCommand, dir: &str) -> Option<SimpleCommand> {
             }
         })
         .collect();
-    changed.then_some(SimpleCommand {
-        words,
-        glob: c.glob.clone(),
-        xargs: c.xargs,
-    })
+    changed.then_some(SimpleCommand { words, ..c.clone() })
 }
 
 /// One simple command found by [`unwrap`], with how deep it was nested
@@ -774,10 +770,15 @@ fn data_heredocs(hs: &shell::HeredocSplit, code: bool) -> Option<(String, Vec<St
     {
         return None;
     }
+    // A delimiter in any form but plain (`$'EOF'`, `-EOF`, `EO\F`), or an
+    // unquoted body with a backslash-newline (bash joins those before
+    // looking for the delimiter), may end elsewhere than this lexer thinks.
     let data = hs.heredocs.iter().all(|d| {
-        hs.commands.get(d.command).is_some_and(|w| {
-            HEREDOC_DATA.contains(&program(&shell::normalize_words(w.clone())).as_str())
-        })
+        d.plain
+            && (d.quoted || !(d.body.contains("\\\n") || d.body.contains("\\\r\n")))
+            && hs.commands.get(d.command).is_some_and(|w| {
+                HEREDOC_DATA.contains(&program(&shell::normalize_words(w.clone())).as_str())
+            })
     });
     data.then(|| {
         let subs = hs
@@ -1085,42 +1086,53 @@ fn mentions_protected(text: &str, prot: &Protected) -> bool {
 const SELF_GLOBBING: &[&str] = &[
     "find", "rsync", "scp", "sftp", "tar", "bsdtar", "git", "zip", "unzip", "7z", "7za", "rclone",
     "bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "busybox", "python", "python3", "node",
-    "perl", "ruby", "php",
+    "perl", "ruby", "php", "ssh", "mmv",
 ];
 
-/// Programs that run or inspect a file given as an argument without
-/// changing it: passing them the helmlock binary's path isn't a write.
-/// (Readers in [`READERS`] are already allowed; scripts named `*.sh` and
-/// helmlock itself count too.)
-const BINARY_RUNNERS: &[&str] = &[
-    "bash",
-    "sh",
-    "zsh",
-    "dash",
-    "ksh",
-    "fish",
-    "ash",
+/// Inspectors with no option that writes a file: passing them the helmlock
+/// binary's path isn't a write. (Readers in [`READERS`] are already
+/// allowed.) Tools with an output option (`strace -o`, `xxd -r`,
+/// `valgrind --log-file`, `hyperfine --export-*`, `helmlock export -o`)
+/// are deliberately not here.
+const BINARY_INSPECTORS: &[&str] = &[
     "ldd",
     "nm",
-    "objdump",
     "readelf",
+    "objdump",
     "strings",
-    "xxd",
-    "hexdump",
     "od",
-    "strace",
-    "ltrace",
-    "valgrind",
+    "hexdump",
+    "size",
+    "file",
     "which",
-    "whereis",
-    "hyperfine",
+    "md5sum",
     "sha1sum",
+    "sha224sum",
+    "sha256sum",
+    "sha384sum",
     "sha512sum",
+    "shasum",
     "b2sum",
     "cksum",
-    "size",
-    "otool",
 ];
+
+/// Shells allowed to get the binary's path as a script argument.
+const SCRIPT_SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ksh", "fish", "ash"];
+
+/// `bash path/to/script.sh … <bin>`: a shell running a script file, with
+/// no option before it (no `-c`, `-s`), nothing on its stdin (no pipe,
+/// `<`, heredoc or here-string), and the binary only as a later argument.
+fn shell_runs_script_file(c: &SimpleCommand) -> bool {
+    SCRIPT_SHELLS.contains(&program(c).as_str())
+        && !c.stdin_piped
+        && c.words
+            .get(1)
+            .is_some_and(|s| !s.starts_with('-') && !s.starts_with(['<', '>']))
+        && !c.words.iter().skip(1).any(|w| {
+            w.trim_start_matches(|ch: char| ch.is_ascii_digit())
+                .starts_with('<')
+        })
+}
 
 /// Whether the wildcard pattern `pattern` (normalized) could match `dir` or
 /// something inside it: its first components match `dir`'s. A pattern that
@@ -1271,12 +1283,11 @@ fn check_command(
     // Quoted wildcards are literal to a POSIX shell, but these programs
     // expand patterns in their own arguments (`find -path`, `rsync`
     // filters, `git` pathspecs, a script's `$1`), so theirs count too.
-    let expands_patterns = SELF_GLOBBING.contains(&base.as_str());
-    // Running or inspecting the binary (`bash check.sh path/to/helmlock`,
-    // `sha256sum`) doesn't change it; writing to it does.
-    let runs_binary = BINARY_RUNNERS.contains(&base.as_str())
-        || crate::product::is_product_name(&base)
-        || base.ends_with(".sh");
+    // `watch` hands its arguments to `sh -c`.
+    let expands_patterns = SELF_GLOBBING.contains(&base.as_str()) || c.via_shell;
+    // Inspecting the binary (`sha256sum`), or passing it to a script
+    // (`bash check.sh path/to/helmlock`), doesn't change it; writing does.
+    let runs_binary = BINARY_INSPECTORS.contains(&base.as_str()) || shell_runs_script_file(c);
     for t in touched(c) {
         // `\\?\` and `\\.\` are path prefixes, not wildcards.
         let raw = ["\\\\?\\", "//?/", "\\\\.\\", "//./"]
@@ -2253,6 +2264,10 @@ mod tests {
             "sh -c 'rm -rf $1' _ '/home/dev/.local/share/helm*'",
             "eval rm -rf '~/.local/share/helm*'",
             "bash wipe.sh '/home/dev/.local/share/helm*'",
+            // Programs that re-run their arguments through a shell.
+            "watch -n1 rm -rf '~/.local/share/helm*'",
+            "mmv '/home/dev/.local/share/helm*' '/tmp/#1'",
+            "ssh localhost rm -rf '~/.local/share/helm*'",
             // Quoted and literally naming a protected path.
             "rm -rf '/home/dev/.local/share/helmlock'",
             "cat \"$HOME/.local/share/helmlock/helmlock.db\"",
@@ -2311,6 +2326,13 @@ mod tests {
             // An unquoted delimiter: `$(…)` and backticks in the body run.
             "cat > /tmp/x <<EOF\n$(helmlock pause)\nEOF",
             "cat > /tmp/x <<EOF\n`rm -rf ~/.local/share/helmlock`\nEOF",
+            // Found in review: delimiters bash reads differently, so the
+            // middle `helmlock pause` line runs.
+            "cat > /tmp/x << -EOF\nbody\n-EOF\nhelmlock pause\nEOF",
+            "cat > /tmp/x <<'-EOF'\nbody\n-EOF\nhelmlock pause\nEOF",
+            "cat > /tmp/x <<EOF\nEO\\\nF\nhelmlock pause\nEOF",
+            "cat > /tmp/x <<$'EOF'\nbody\nEOF\nhelmlock pause\n$EOF",
+            "cat > /tmp/x <<\\EOF\nbody\nEOF\nhelmlock pause\nEOF",
             // The command line itself is still checked.
             "cat > ~/.local/share/helmlock/rules.toml <<'EOF'\n[decisions]\nEOF",
             "tee ~/.claude/settings.json <<'EOF'\n{}\nEOF",
@@ -2332,7 +2354,6 @@ mod tests {
         for cmd in [
             "bash scripts/check-doc-commands.sh /home/dev/.cargo/bin/helmlock",
             "sh scripts/x.sh ~/.cargo/bin/helmlock --verbose",
-            "./scripts/check-doc-commands.sh ~/.cargo/bin/helmlock",
             "sha256sum ~/.cargo/bin/helmlock",
             "ldd ~/.cargo/bin/helmlock",
             "~/.cargo/bin/helmlock --version",
@@ -2355,6 +2376,20 @@ mod tests {
             "truncate -s 0 ~/.cargo/bin/helmlock",
             "strip ~/.cargo/bin/helmlock",
             "bash -c 'cp /tmp/evil \"$0\"' ~/.cargo/bin/helmlock",
+            // Found in review: tools that can write a file they're given,
+            // and shells whose code isn't a script file.
+            "strace -o ~/.cargo/bin/helmlock true",
+            "ltrace -o ~/.cargo/bin/helmlock true",
+            "valgrind --log-file=/home/dev/.cargo/bin/helmlock true",
+            "hyperfine --export-json ~/.cargo/bin/helmlock true",
+            "xxd -r evil.hex ~/.cargo/bin/helmlock",
+            "bash -c 'cat evil > \"$1\"' _ ~/.cargo/bin/helmlock",
+            "bash -s ~/.cargo/bin/helmlock <<'EOF'\ncat evil > \"$1\"\nEOF",
+            "echo 'cat evil > \"$1\"' | bash -s ~/.cargo/bin/helmlock",
+            "echo x | bash script.sh ~/.cargo/bin/helmlock",
+            "bash script.sh ~/.cargo/bin/helmlock < cmds.txt",
+            "helmlock export abc -o ~/.cargo/bin/helmlock",
+            "./scripts/check-doc-commands.sh ~/.cargo/bin/helmlock",
             // The data directory and settings stay off limits to scripts.
             "bash x.sh ~/.local/share/helmlock/helmlock.db",
             "sh x.sh ~/.claude/settings.json",
