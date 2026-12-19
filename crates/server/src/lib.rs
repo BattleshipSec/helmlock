@@ -58,6 +58,8 @@ struct Inner {
     csrf: String,
     /// When each approval request was first shown (time-to-answer checks).
     shown: std::sync::Mutex<std::collections::HashMap<String, i64>>,
+    /// Progress of `helmlock up`'s background history import, if any.
+    import: Option<ImportProgress>,
 }
 
 /// Shared server state. Cheap to clone.
@@ -92,6 +94,7 @@ impl AppState {
             data_root: None,
             csrf: random_hex(32)?,
             shown: std::sync::Mutex::new(std::collections::HashMap::new()),
+            import: None,
         })))
     }
 
@@ -168,6 +171,7 @@ pub fn router(state: AppState) -> Router {
 pub fn api_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/meta", get(meta))
+        .route("/api/v1/import-status", get(import_status))
         .route("/api/v1/sessions", get(sessions))
         .route("/api/v1/sessions/{id}", get(session))
         .route("/api/v1/sessions/{id}/events", get(events))
@@ -427,6 +431,51 @@ async fn integrity(Src(backend): Src, Query(p): Query<Page>) -> Response {
     with_db(backend, move |s| s.recent_integrity(limit).map(Some)).await
 }
 
+/// Where `helmlock up`'s background import of past sessions stands
+/// (`GET /api/v1/import-status`, `docs/api.md`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ImportStatus {
+    /// Past history is still being imported.
+    pub running: bool,
+    /// Transcript files read so far, and how many there are.
+    pub files_done: u64,
+    pub files_total: u64,
+    /// New events stored by the import so far.
+    pub events: u64,
+    /// Milliseconds since the Unix epoch.
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+    /// Why the import stopped early, if it did.
+    pub error: Option<String>,
+}
+
+/// Shared, updatable [`ImportStatus`]. Cheap to clone.
+#[derive(Debug, Clone, Default)]
+pub struct ImportProgress(Arc<std::sync::Mutex<ImportStatus>>);
+
+impl ImportProgress {
+    pub fn update(&self, f: impl FnOnce(&mut ImportStatus)) {
+        if let Ok(mut s) = self.0.lock() {
+            f(&mut s);
+        }
+    }
+
+    pub fn get(&self) -> ImportStatus {
+        self.0.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+}
+
+/// The background import's progress; idle when nothing imports (the team
+/// server, `helmlock demo`).
+async fn import_status(State(state): State<AppState>) -> Response {
+    let status = state
+        .0
+        .import
+        .as_ref()
+        .map(ImportProgress::get)
+        .unwrap_or_default();
+    axum::Json(status).into_response()
+}
 /// A running server.
 pub struct Running {
     pub addr: SocketAddr,
@@ -469,11 +518,23 @@ impl Drop for Running {
 /// Bind `127.0.0.1:<port>` (0 = any free port) and serve the database at
 /// `db_path` on a background thread.
 pub fn start(db_path: &Path, port: u16) -> std::io::Result<Running> {
+    start_with_import(db_path, port, None)
+}
+
+/// [`start`], also answering `/api/v1/import-status` from `import`.
+pub fn start_with_import(
+    db_path: &Path,
+    port: u16,
+    import: Option<ImportProgress>,
+) -> std::io::Result<Running> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     listener.set_nonblocking(true)?;
     let addr = listener.local_addr()?;
     let token = random_hex(32)?;
-    let state = AppState::new(db_path, token.clone(), addr.port())?;
+    let mut state = AppState::new(db_path, token.clone(), addr.port())?;
+    if let Some(inner) = Arc::get_mut(&mut state.0) {
+        inner.import = import;
+    }
     let app = router(state);
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let rt = tokio::runtime::Builder::new_current_thread()

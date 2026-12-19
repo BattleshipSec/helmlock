@@ -1386,3 +1386,14 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **Theme before mount:** `main.tsx` sets the `dark` class from the stored choice or the system preference before React renders, so the team sign-in page and the first loading frame follow the theme. It doesn't store anything; the shell still owns the toggle.
      - **`web/e2e/visual.e2e.ts`:** overview, findings, sessions and one replay, light and dark, at 375/768/1440, against the fixtures with the page clock frozen, UTC, en-US, animations off and the live dot masked (24 baselines, `*-chromium-linux.png`). Opt-in with `HELMLOCK_E2E_VISUAL=1`, so the CI e2e job skips it: the UI uses the system font stack and pixels depend on the Chromium build, so baselines made on one machine image don't hold on another. The committed baselines come from the dev machine; regenerate them on the CI image (`--update-snapshots`) before turning the check on there.
      - **No new dependencies.**
+
+## First run: UI first, history in the background (2026-12-19)
+
+201. **`helmlock up` starts the server and prints the sign-in link before importing past history; the import runs on its own thread and connection, newest sessions first, with progress at `GET /api/v1/import-status`.**
+     - **Why:** with a lot of history, a first run showed only a terminal for minutes.
+     - **Order:** sessions sorted by the newest modification time of any of their files; a session's subagent transcripts stay right after its main transcript. `helmlock import` uses the same order.
+     - **Two writers:** the live recorder keeps its own connection. While the import runs it reads only transcripts modified since `up` started (plus the hook spool and OTLP); other agents' transcripts wait for the import. Both writers can read the same file; that is safe because event ids and ledger entries dedupe. The import commits every 500 lines (was 10,000 per batch) and, after each commit, waits while the live recorder signals it wants the lock (SQLite's busy handler polls, so back-to-back transactions could otherwise starve it). A file that fails (busy past the 5 s timeout) is retried twice. The server only reads (WAL), so it is never blocked.
+     - **Progress** lives in memory (`helmlock_server::ImportProgress`), counted in transcript files; the endpoint is idle where nothing imports (demo, team server). The UI polls it every 2 s while running and shows a banner in the existing tokens; pages already refresh through the change stream.
+     - **Tests:** a hidden `--import-delay-ms` flag on `up` slows the import so "the UI answers before it ends" is observable without generating a huge history.
+     - **Not done yet:** `--history all|30d|none` (limit what past history is imported on startup); left as follow-up.
+     - **No new dependencies.**

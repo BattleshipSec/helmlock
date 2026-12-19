@@ -38,7 +38,7 @@ use helmlock_store::{DataDir, IngestWriter, Store};
     version = product::VERSION,
     about = "Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened.",
     long_about = "Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened.\n\n\
-                  Run with no arguments to import your coding agents' sessions and open the local UI."
+                  Run with no arguments to open the local UI and import your coding agents' sessions in the background."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -51,8 +51,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Import sessions, serve the local UI on 127.0.0.1, open the browser, and keep
-    /// recording new activity (default).
+    /// Serve the local UI on 127.0.0.1, open the browser, import past sessions in
+    /// the background (newest first), and keep recording new activity (default).
     Up {
         /// Port for the UI/API (127.0.0.1 only). 0 picks a free port.
         #[arg(long, default_value_t = 0)]
@@ -66,6 +66,10 @@ enum Command {
         /// Don't start the OTLP receiver.
         #[arg(long)]
         no_otlp: bool,
+        /// Pause this long after each file of the background history import
+        /// (tests: makes "the UI answers before the import ends" observable).
+        #[arg(long, hide = true, default_value_t = 0)]
+        import_delay_ms: u64,
     },
     /// Import transcripts without starting the server.
     Import {
@@ -358,6 +362,7 @@ fn real_main() -> ExitCode {
         no_open: false,
         otlp_port: 4318,
         no_otlp: false,
+        import_delay_ms: 0,
     });
 
     // The hook must never fail or slow the agent, so it bypasses everything
@@ -398,7 +403,13 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             no_open,
             otlp_port,
             no_otlp,
-        } => up(port, no_open, (!no_otlp).then_some(otlp_port)),
+            import_delay_ms,
+        } => up(
+            port,
+            no_open,
+            (!no_otlp).then_some(otlp_port),
+            Duration::from_millis(import_delay_ms),
+        ),
         Command::Import { path } => import_cmd(path),
         Command::Verify => verify_cmd(),
         Command::Search { query, limit } => search_cmd(&query, limit),
@@ -679,7 +690,7 @@ fn import_all(
     let quarantined_before = store.quarantine_count()?;
     let events_before = store.event_count()?;
     let started = Instant::now();
-    let files = adapter.transcript_files();
+    let files = adapter.transcript_files_newest_first();
     let tty = std::io::stderr().is_terminal();
     let mut stats = PollStats::default();
     {
@@ -703,6 +714,19 @@ fn import_all(
     if tty && !files.is_empty() {
         eprintln!();
     }
+    print_import_summary(store, &stats, events_before, quarantined_before, started)?;
+    Ok(stats)
+}
+
+/// The summary after an import: what's new, what was skipped, and the
+/// problems found.
+fn print_import_summary(
+    store: &mut Store,
+    stats: &PollStats,
+    events_before: i64,
+    quarantined_before: i64,
+    started: Instant,
+) -> anyhow::Result<()> {
     // New events are those the store didn't have: an update that merges
     // into an existing event (a hook call later seen in the transcript, a
     // rewritten Gemini message) isn't new.
@@ -737,7 +761,145 @@ fn import_all(
             product::NAME
         );
     }
-    Ok(stats)
+    Ok(())
+}
+
+/// A sink that lets the live recorder go first: after each commit, while
+/// `live` is set (the live loop wants to write), wait (bounded) before
+/// taking the write lock again. SQLite's busy handler polls, so without
+/// this a writer that commits and immediately begins again can starve the
+/// other one.
+struct YieldTo<'a> {
+    inner: &'a mut dyn helmlock_ingest::ObservationSink,
+    live: &'a std::sync::atomic::AtomicBool,
+}
+
+impl helmlock_ingest::ObservationSink for YieldTo<'_> {
+    fn cursor(
+        &mut self,
+        path: &str,
+    ) -> Result<Option<helmlock_ingest::FileCursor>, helmlock_ingest::IngestError> {
+        self.inner.cursor(path)
+    }
+
+    fn accept(
+        &mut self,
+        obs: helmlock_ingest::Observation,
+    ) -> Result<(), helmlock_ingest::IngestError> {
+        self.inner.accept(obs)
+    }
+
+    fn commit(
+        &mut self,
+        cursor: &helmlock_ingest::FileCursor,
+    ) -> Result<(), helmlock_ingest::IngestError> {
+        self.inner.commit(cursor)?;
+        let since = Instant::now();
+        while self.live.load(std::sync::atomic::Ordering::Acquire)
+            && since.elapsed() < Duration::from_secs(10)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+}
+
+/// Lines per commit in the background import: short write transactions,
+/// so the live recorder never waits long for the lock.
+const BACKGROUND_COMMIT_LINES: u64 = 500;
+
+/// `helmlock up`'s import of past history, on its own thread and its own
+/// database connection while the server and the live recorder run.
+/// Newest sessions first; progress goes to `progress`
+/// (`/api/v1/import-status`).
+struct BackgroundImport {
+    store: Store,
+    adapter: ClaudeCodeAdapter,
+    others: agents::OtherAgents,
+    progress: helmlock_server::ImportProgress,
+    live: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    delay: Duration,
+}
+
+impl BackgroundImport {
+    fn run(mut self) {
+        let started = Instant::now();
+        let events_before = self.store.event_count().unwrap_or(0);
+        let quarantined_before = self.store.quarantine_count().unwrap_or(0);
+        let result = self.import();
+        let error = result.as_ref().err().map(|e| format!("{e:#}"));
+        self.progress.update(|s| {
+            s.running = false;
+            s.finished_at = Some(now_ms());
+            s.error.clone_from(&error);
+        });
+        match result {
+            Ok(stats) => {
+                if let Err(e) = print_import_summary(
+                    &mut self.store,
+                    &stats,
+                    events_before,
+                    quarantined_before,
+                    started,
+                ) {
+                    tracing::warn!(error = %e, "import summary failed");
+                }
+            }
+            Err(e) => eprintln!("Importing past sessions stopped: {e:#}"),
+        }
+    }
+
+    fn import(&mut self) -> anyhow::Result<PollStats> {
+        let files = self.adapter.transcript_files_newest_first();
+        let total = files.len() as u64;
+        self.progress.update(|s| s.files_total = total);
+        let mut stats = PollStats::default();
+        for (i, file) in files.iter().enumerate() {
+            // A busy database (the live recorder holding the lock past the
+            // timeout) fails one attempt; try again before giving up on it.
+            for attempt in 1..=3 {
+                let mut writer = IngestWriter::new(&mut self.store);
+                let mut sink = YieldTo {
+                    inner: &mut writer,
+                    live: &self.live,
+                };
+                match self.adapter.poll_file_logged(file, &mut sink) {
+                    Ok(s) => {
+                        stats.add(s);
+                        break;
+                    }
+                    Err(e) => {
+                        tracing::warn!(path = %file.display(), error = %e, attempt, "importing a past session failed");
+                        if attempt == 3 {
+                            stats.files_failed += 1;
+                        } else {
+                            drop(writer);
+                            std::thread::sleep(Duration::from_millis(500));
+                        }
+                    }
+                }
+            }
+            let (done, events) = (i as u64 + 1, stats.events_emitted);
+            self.progress.update(|s| {
+                s.files_done = done;
+                s.events = events;
+            });
+            if !self.delay.is_zero() {
+                std::thread::sleep(self.delay);
+            }
+        }
+        let mut writer = IngestWriter::new(&mut self.store);
+        let mut sink = YieldTo {
+            inner: &mut writer,
+            live: &self.live,
+        };
+        stats.add(self.others.poll_transcripts(&mut sink)?);
+        // Sign the new ledger head so `verify` can detect later truncation.
+        writer.checkpoint()?;
+        let events = stats.events_emitted;
+        self.progress.update(|s| s.events = events);
+        Ok(stats)
+    }
 }
 
 fn verify_cmd() -> anyhow::Result<ExitCode> {
@@ -1361,8 +1523,13 @@ fn start_server(data: &DataDir, port: u16) -> anyhow::Result<helmlock_server::Ru
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))
 }
 
-fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCode> {
-    let mut adapter = adapter_for(None)?;
+fn up(
+    port: u16,
+    no_open: bool,
+    otlp_port: Option<u16>,
+    import_delay: Duration,
+) -> anyhow::Result<ExitCode> {
+    let mut adapter = adapter_for(None)?.with_commit_every(BACKGROUND_COMMIT_LINES);
     let dir = DataDir::resolve()?;
     let mut others = agents::OtherAgents::detect().with_otlp(&dir.spool_dir());
     legacy_data_hint(&dir);
@@ -1379,7 +1546,26 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     if !found.is_empty() {
         println!("Also recording: {}.", found.join(", "));
     }
-    import_all(&mut store, &mut adapter, &mut spool, &mut others)?;
+    // Past history imports in the background (its own connection; WAL lets
+    // the server read meanwhile), newest sessions first, so the UI opens
+    // right away and fills in. Opened here, before the server, so schema
+    // migrations never run concurrently.
+    let up_started = now_ms();
+    let progress = helmlock_server::ImportProgress::default();
+    progress.update(|s| {
+        s.running = true;
+        s.started_at = Some(up_started);
+    });
+    let importer = BackgroundImport {
+        store: Store::open_data_dir(&dir)
+            .with_context(|| format!("opening the database in {}", dir.root().display()))?,
+        adapter: ClaudeCodeAdapter::new(adapter.root()).with_commit_every(BACKGROUND_COMMIT_LINES),
+        others: agents::OtherAgents::detect(),
+        progress: progress.clone(),
+        live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        delay: import_delay,
+    };
+    let live_busy = importer.live.clone();
 
     // Team sync only after `helmlock login`; local use never contacts anyone.
     if let Some(team) = login::spawn_background_sync(dir.db_path()) {
@@ -1390,7 +1576,7 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     // Team approvals (C8b): forwarded only while logged in.
     login::spawn_team_approvals(dir.root().to_path_buf());
 
-    let server = helmlock_server::start(&dir.db_path(), port)
+    let server = helmlock_server::start_with_import(&dir.db_path(), port, Some(progress.clone()))
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;
     // The OTLP receiver is optional: another collector may own the port.
     let otlp_dir = helmlock_ingest::otlp::spool_dir(&dir.spool_dir());
@@ -1432,6 +1618,13 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         "Watching {} (and the hook spool) for new activity. Press Ctrl-C to stop.",
         adapter.root().display()
     );
+    println!(
+        "Importing your past sessions in the background, newest first; the UI fills in as they arrive."
+    );
+    std::thread::Builder::new()
+        .name("helmlock-import".into())
+        .spawn(move || importer.run())
+        .context("starting the history import")?;
 
     let mut roots = vec![adapter.root().to_path_buf(), dir.spool_dir()];
     // Approval requests (Phase C, C3) arrive here; `up` shows them.
@@ -1465,6 +1658,16 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     let cwd = std::env::current_dir().ok();
     let mut last_hooks: Option<Instant> = None;
     let mut last_gaps = Instant::now();
+    // Hook data spooled while nothing ran.
+    live_poll(
+        &mut store,
+        &mut spool,
+        &mut adapter,
+        &mut others,
+        &progress,
+        &live_busy,
+        up_started,
+    );
     watch::watch(&root_refs, || {
         // The settings watcher (Phase C, C4b): helmlock's hooks still
         // installed and switched on in every agent `install` hooked.
@@ -1509,18 +1712,15 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         if !adopted.is_empty() {
             println!("Also recording: {}.", adopted.join(", "));
         }
-        let mut writer = IngestWriter::new(&mut store);
-        // The spool first: hooks arrive before the transcript catches up.
-        let result = spool.poll(&mut writer).and_then(|mut s| {
-            s.add(adapter.poll(&mut writer)?);
-            s.add(others.poll(&mut writer)?);
-            Ok(s)
-        });
-        match result {
-            Ok(s) if s.events_emitted > 0 => println!("+{} events", s.events_emitted),
-            Ok(_) => {}
-            Err(e) => tracing::warn!(error = %e, "live import failed; will retry"),
-        }
+        live_poll(
+            &mut store,
+            &mut spool,
+            &mut adapter,
+            &mut others,
+            &progress,
+            &live_busy,
+            up_started,
+        );
         true
     });
     if let Some(r) = receiver {
@@ -1528,6 +1728,57 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     }
     server.stop();
     Ok(ExitCode::SUCCESS)
+}
+
+/// One pass of `helmlock up`'s live recorder. While the background import
+/// of past history runs, only transcripts modified since `up` started are
+/// read here (the import reads the rest, newest first), and the other
+/// agents' transcripts wait for it to finish.
+fn live_poll(
+    store: &mut Store,
+    spool: &mut HookSpoolAdapter,
+    adapter: &mut ClaudeCodeAdapter,
+    others: &mut agents::OtherAgents,
+    progress: &helmlock_server::ImportProgress,
+    live_busy: &std::sync::atomic::AtomicBool,
+    up_started: i64,
+) {
+    use std::sync::atomic::Ordering;
+    let importing = progress.get().running;
+    live_busy.store(true, Ordering::Release);
+    let mut writer = IngestWriter::new(store);
+    // The spool first: hooks arrive before the transcript catches up.
+    let result = spool.poll(&mut writer).and_then(|mut s| {
+        if importing {
+            for file in adapter.transcript_files() {
+                if modified_ms(&file) >= up_started {
+                    s.add(adapter.poll_file_logged(&file, &mut writer)?);
+                }
+            }
+            s.add(others.poll_otlp(&mut writer)?);
+        } else {
+            s.add(adapter.poll(&mut writer)?);
+            s.add(others.poll(&mut writer)?);
+        }
+        Ok(s)
+    });
+    drop(writer);
+    live_busy.store(false, Ordering::Release);
+    match result {
+        Ok(s) if s.events_emitted > 0 => println!("+{} events", s.events_emitted),
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "live import failed; will retry"),
+    }
+}
+
+/// A file's modification time in milliseconds since the Unix epoch (0 if
+/// unknown).
+fn modified_ms(path: &std::path::Path) -> i64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// Wall-clock milliseconds since the Unix epoch.

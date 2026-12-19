@@ -21,6 +21,7 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 |---|---|
 | `GET /api/v1/meta` | `{name, version, api}` |
 | `GET /api/v1/me` | `{"mode": "local"}`: the UI's mode probe (the team server answers it with the signed-in account, below). |
+| `GET /api/v1/import-status` | `{running, files_done, files_total, events, started_at, finished_at, error}`: progress of `helmlock up`'s background import of past sessions (newest first). `files_*` count transcript files; `events` counts events read so far; times are ms since the epoch, `null` until set. Idle (`running: false`, zeros) when nothing imports (`helmlock demo`, the team server). The UI polls it every 2 seconds while `running` and shows a banner. |
 | `GET /api/v1/sessions?limit&offset` | `{sessions: [Session]}`, most recent first. `limit` defaults to 1000 (max 10000). |
 | `GET /api/v1/sessions/{id}` | `Session`, or `404` |
 | `GET /api/v1/sessions/{id}/events?limit&offset` | `{events: [Event], total, next_offset}` in display order `(ts, seq)`. `limit` defaults to 10000 (max 50000). `404` if the session doesn't exist. |

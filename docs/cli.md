@@ -3,7 +3,7 @@
 
 | Command | What it does |
 |---|---|
-| `helmlock` / `up [--port N] [--no-open] [--otlp-port N] [--no-otlp]` | Import every agent found, serve the UI on 127.0.0.1, keep recording, and receive OpenTelemetry on 127.0.0.1:4318 ([docs/otel.md](otel.md)). |
+| `helmlock` / `up [--port N] [--no-open] [--otlp-port N] [--no-otlp]` | Serve the UI on 127.0.0.1 and print the sign-in link right away, import every agent's past sessions in the background (newest first, with progress in the UI), keep recording, and receive OpenTelemetry on 127.0.0.1:4318 ([docs/otel.md](otel.md)). |
 | `import [--path DIR]` | Import only. |
 | `search "<query>"` | Search from the terminal, e.g. `'.env risk:high'` ([syntax](api.md)). |
 | `export <session> [--format html\|md\|json]` | Export a session (redacted). |

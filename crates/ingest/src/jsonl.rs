@@ -198,8 +198,21 @@ pub const COMMIT_EVERY_LINES: u64 = 10_000;
 pub fn poll_file(
     path: &Path,
     sink: &mut dyn crate::ObservationSink,
+    parse: impl FnMut(u64, &[u8], &mut crate::PollStats) -> Option<crate::Observation>,
+) -> Result<crate::PollStats, crate::IngestError> {
+    poll_file_every(path, sink, COMMIT_EVERY_LINES, parse)
+}
+
+/// [`poll_file`] committing every `every` lines (at least 1): smaller
+/// batches keep write transactions short, so another writer (the live
+/// recorder while history imports in the background) never waits long.
+pub fn poll_file_every(
+    path: &Path,
+    sink: &mut dyn crate::ObservationSink,
+    every: u64,
     mut parse: impl FnMut(u64, &[u8], &mut crate::PollStats) -> Option<crate::Observation>,
 ) -> Result<crate::PollStats, crate::IngestError> {
+    let every = every.max(1);
     let io_err = |source| crate::IngestError::Io {
         path: path.to_path_buf(),
         source,
@@ -229,7 +242,7 @@ pub fn poll_file(
             sink.accept(obs)?;
         }
         batch += 1;
-        if batch >= COMMIT_EVERY_LINES {
+        if batch >= every {
             let cur = reader.cursor(path, st, false).map_err(io_err)?;
             sink.commit(&cur)?;
             batch = 0;
