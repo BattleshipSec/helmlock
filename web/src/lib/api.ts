@@ -148,6 +148,21 @@ async function getJson<T>(path: string): Promise<T> {
   return (await resp.json()) as T;
 }
 
+/** `helmlock up`'s background import of past sessions (`/api/v1/import-status`). */
+export interface ImportStatus {
+  running: boolean;
+  files_done: number;
+  files_total: number;
+  events: number;
+  started_at: number | null;
+  finished_at: number | null;
+  error: string | null;
+}
+
+export function fetchImportStatus(): Promise<ImportStatus> {
+  return getJson<ImportStatus>("/api/v1/import-status");
+}
+
 export async function fetchSessions(): Promise<Session[]> {
   const data = await getJson<{ sessions: Session[] }>("/api/v1/sessions?limit=10000");
   return data.sessions;

@@ -102,6 +102,16 @@ impl OtherAgents {
     }
 
     pub fn poll(&mut self, sink: &mut dyn ObservationSink) -> Result<PollStats, IngestError> {
+        let mut stats = self.poll_transcripts(sink)?;
+        stats.add(self.poll_otlp(sink)?);
+        Ok(stats)
+    }
+
+    /// The other agents' transcripts (what a history import reads).
+    pub fn poll_transcripts(
+        &mut self,
+        sink: &mut dyn ObservationSink,
+    ) -> Result<PollStats, IngestError> {
         let mut stats = PollStats::default();
         if let Some(a) = &mut self.codex {
             stats.add(a.poll(sink)?);
@@ -112,9 +122,14 @@ impl OtherAgents {
         if let Some(a) = &mut self.cursor {
             stats.add(a.poll(sink)?);
         }
-        if let Some(a) = &mut self.otlp {
-            stats.add(a.poll(sink)?);
-        }
         Ok(stats)
+    }
+
+    /// OpenTelemetry data `helmlock up` received (always live).
+    pub fn poll_otlp(&mut self, sink: &mut dyn ObservationSink) -> Result<PollStats, IngestError> {
+        match &mut self.otlp {
+            Some(a) => a.poll(sink),
+            None => Ok(PollStats::default()),
+        }
     }
 }

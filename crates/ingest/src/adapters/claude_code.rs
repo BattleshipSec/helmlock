@@ -75,6 +75,8 @@ pub fn claude_dir() -> Option<PathBuf> {
 pub struct ClaudeCodeAdapter {
     root: PathBuf,
     warned_unknown: HashSet<String>,
+    /// Lines between commits within one file.
+    commit_every: u64,
 }
 
 impl ClaudeCodeAdapter {
@@ -84,7 +86,17 @@ impl ClaudeCodeAdapter {
         Self {
             root: root.into(),
             warned_unknown: HashSet::new(),
+            commit_every: jsonl::COMMIT_EVERY_LINES,
         }
+    }
+
+    /// Commit every `n` lines within a file (default
+    /// [`jsonl::COMMIT_EVERY_LINES`]). A background import uses small
+    /// batches so the live recorder and the UI never wait on it for long.
+    #[must_use]
+    pub fn with_commit_every(mut self, n: u64) -> Self {
+        self.commit_every = n.max(1);
+        self
     }
 
     /// The adapter for this machine's Claude Code directory.
@@ -112,6 +124,63 @@ impl ClaudeCodeAdapter {
                 .cmp(b.as_os_str().as_encoded_bytes())
         });
         out
+    }
+
+    /// Every transcript file, most recently modified session first, so a
+    /// first import shows recent work within seconds. A session's subagent
+    /// transcripts stay right after its main transcript; a session counts
+    /// as modified when any of its files last was.
+    pub fn transcript_files_newest_first(&self) -> Vec<PathBuf> {
+        let files = self.transcript_files();
+        let known: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+        let mtime = |p: &Path| {
+            std::fs::metadata(p)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis())
+        };
+        // Group: the main transcript `<sid>.jsonl` of a `<sid>/…` file.
+        let group_of = |p: &Path| -> PathBuf {
+            let mut dir = p.parent();
+            while let Some(d) = dir {
+                if !d.starts_with(&self.root) || d == self.root {
+                    break;
+                }
+                let main = d.with_extension("jsonl");
+                if known.contains(main.as_path()) {
+                    return main;
+                }
+                dir = d.parent();
+            }
+            p.to_path_buf()
+        };
+        let mut newest: std::collections::HashMap<PathBuf, u128> = std::collections::HashMap::new();
+        let keyed: Vec<(PathBuf, PathBuf)> = files
+            .iter()
+            .map(|f| {
+                let g = group_of(f);
+                let t = mtime(f);
+                let e = newest.entry(g.clone()).or_insert(0);
+                *e = (*e).max(t);
+                (g, f.clone())
+            })
+            .collect();
+        let mut keyed: Vec<(u128, PathBuf, PathBuf)> = keyed
+            .into_iter()
+            .map(|(g, f)| (newest.get(&g).copied().unwrap_or(0), g, f))
+            .collect();
+        fn bytes(p: &Path) -> &[u8] {
+            p.as_os_str().as_encoded_bytes()
+        }
+        // Newest group first; within a group, the path order of
+        // `transcript_files` (main transcript before subagents).
+        keyed.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| bytes(&a.1).cmp(bytes(&b.1)))
+                .then_with(|| bytes(&a.2).cmp(bytes(&b.2)))
+        });
+        keyed.into_iter().map(|(_, _, f)| f).collect()
     }
 
     /// Poll every transcript file once.
@@ -150,7 +219,7 @@ impl ClaudeCodeAdapter {
         sink: &mut dyn ObservationSink,
     ) -> Result<PollStats, IngestError> {
         let mut ctx = FileCtx::new(&self.root, path);
-        jsonl::poll_file(path, sink, |n, line, stats| {
+        jsonl::poll_file_every(path, sink, self.commit_every, |n, line, stats| {
             self.parse_line(&mut ctx, n, line, stats)
         })
     }

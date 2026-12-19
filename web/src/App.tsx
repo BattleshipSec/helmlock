@@ -3,6 +3,7 @@ import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react
 
 import { AppSidebar } from "@/components/AppSidebar";
 import { ApprovalBanner } from "@/components/ApprovalBanner";
+import { ImportBanner } from "@/components/ImportBanner";
 import { titleWith, usePendingApprovals } from "@/lib/approvals";
 import { isAdmin } from "@/lib/nav";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -166,6 +167,7 @@ function Shell({ client, team }: { client: QueryClient; team: TeamMe | null }) {
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {path !== "/approvals" ? <ApprovalBanner pending={pending} /> : null}
+        <ImportBanner enabled={!team} />
         <ControlTagsContext.Provider value={controlTags}>
           <Routes team={team} />
         </ControlTagsContext.Provider>

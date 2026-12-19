@@ -1394,4 +1394,14 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **Calls waiting for their result** stay out of the cached fold (their result changes how they fold): they are folded into a copy per view, up to 32 rows; beyond that they are cached, and a result arriving later drops the fold.
      - **Identical results:** the writer reports every inserted or merged event; one that the fold already covers (a prompt or call at an earlier position, or a result for an earlier call) drops the session's fold, and an event earlier than the fold gets a one-off full fold. A unit test compares findings, re-tagging and per-event views (shuffled order, late results, out-of-order timestamps, parallel calls) with full rebuilds.
      - **Left:** each view still scans the session's rows in SQL (there is no `(session_id, ts, seq)` index), the remaining superlinear part. Not worth a migration yet.
+
+## First run: UI first, history in the background (2026-12-19)
+
+201. **`helmlock up` starts the server and prints the sign-in link before importing past history; the import runs on its own thread and connection, newest sessions first, with progress at `GET /api/v1/import-status`.**
+     - **Why:** with a lot of history, a first run showed only a terminal for minutes.
+     - **Order:** sessions sorted by the newest modification time of any of their files; a session's subagent transcripts stay right after its main transcript. `helmlock import` uses the same order.
+     - **Two writers:** the live recorder keeps its own connection. While the import runs it reads only transcripts modified since `up` started (plus the hook spool and OTLP); other agents' transcripts wait for the import. Both writers can read the same file; that is safe because event ids and ledger entries dedupe. The import commits every 500 lines (was 10,000 per batch) and, after each commit, waits while the live recorder signals it wants the lock (SQLite's busy handler polls, so back-to-back transactions could otherwise starve it). A file that fails (busy past the 5 s timeout) is retried twice. The server only reads (WAL), so it is never blocked.
+     - **Progress** lives in memory (`helmlock_server::ImportProgress`), counted in transcript files; the endpoint is idle where nothing imports (demo, team server). The UI polls it every 2 s while running and shows a banner in the existing tokens; pages already refresh through the change stream.
+     - **Tests:** a hidden `--import-delay-ms` flag on `up` slows the import so "the UI answers before it ends" is observable without generating a huge history.
+     - **Not done yet:** `--history all|30d|none` (limit what past history is imported on startup); left as follow-up.
      - **No new dependencies.**

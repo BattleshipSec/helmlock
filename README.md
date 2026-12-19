@@ -53,7 +53,7 @@ It works alongside a sandbox: the sandbox limits what an agent can do, helmlock 
 ### Record and replay every agent action
 
 ```bash
-helmlock                                           # import every agent's sessions, open the UI, keep recording
+helmlock                                           # open the UI, import every agent's sessions (newest first, in the background), keep recording
 helmlock search 'class:credential origin:web'      # find credentials that came from web content
 ```
 
