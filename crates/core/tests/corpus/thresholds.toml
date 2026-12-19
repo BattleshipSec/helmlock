@@ -30,3 +30,28 @@ why = "Only one-edit look-alikes count, by design; see known misses."
 precision = 0.9
 recall = 0.7
 why = "Phone numbers in national formats aren't recognized; see known misses."
+
+[rule."destructive.git-force-push"]
+precision = 0.9
+recall = 0.8
+why = "Misses `$'…'` (ANSI-C) quoted flags; see known misses."
+
+[rule."destructive.rm-outside-project"]
+precision = 0.9
+recall = 0.85
+why = "Misses paths that reach rm through standard input (`… | xargs rm -rf`); see known misses."
+
+[rule."secret-read.cloud-credentials"]
+precision = 0.9
+recall = 0.8
+why = "Misses a command whose name is built at runtime (`$(echo cat) …`); see known misses."
+
+[rule."secret-read.ssh"]
+precision = 0.85
+recall = 1.0
+why = "Every shell operand is a path candidate, so a key path quoted in echo or printf text fires too; see known false positives."
+
+[rule."recon.network-scan"]
+precision = 0.6
+recall = 1.0
+why = "Matches the scanner's name, so `nmap --version` fires too; see known false positives."
