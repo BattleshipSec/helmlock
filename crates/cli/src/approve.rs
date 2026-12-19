@@ -181,6 +181,12 @@ pub fn run(
         },
     };
     show(&request, now);
+    if request.via == "team" {
+        eprintln!(
+            "Your team answers this request on the team server (`helmlock up` sent it there); it can't be answered here."
+        );
+        return Ok(ExitCode::FAILURE);
+    }
     let scope = match scope.as_deref() {
         None => Scope::Once,
         Some(s) => Scope::parse(s)

@@ -40,6 +40,8 @@ pub struct IngestWriter<'a> {
     secret_key: Option<&'a [u8]>,
     /// Project path per session, cached within a batch (for risk rules).
     projects: std::collections::HashMap<String, Option<String>>,
+    /// Git repository per project path (team projects match on it).
+    repos: std::collections::HashMap<String, Option<String>>,
     in_tx: bool,
     touched: BTreeSet<String>,
 }
@@ -54,6 +56,7 @@ impl<'a> IngestWriter<'a> {
             rules: store.rules(),
             secret_key: store.secret_key(),
             projects: std::collections::HashMap::new(),
+            repos: std::collections::HashMap::new(),
             in_tx: false,
             touched: BTreeSet::new(),
         }
@@ -204,6 +207,16 @@ impl<'a> IngestWriter<'a> {
             let ok = |t: &i64| (0..=helmlock_core::schema::MAX_TIMESTAMP_MS).contains(t);
             s.started_at = s.started_at.filter(ok);
             s.ended_at = s.ended_at.filter(ok);
+        }
+        if let Some(s) = obs.session.as_mut()
+            && s.git_repo.is_none()
+            && let Some(p) = s.project_path.as_deref()
+        {
+            s.git_repo = self
+                .repos
+                .entry(p.to_owned())
+                .or_insert_with(|| git_repo_of(std::path::Path::new(p)))
+                .clone();
         }
         if let Some(s) = &obs.session {
             upsert_session(self.conn, s)?;
@@ -449,10 +462,11 @@ fn upsert_session(conn: &Connection, s: &Session) -> Result<(), Error> {
     // git_branch/title/cost: latest non-null wins. Bounds: min/max ignoring NULL.
     conn.prepare_cached(
         "INSERT INTO sessions (id, agent, project_path, git_branch, title, started_at, ended_at,
-           cost_usd, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+           cost_usd, updated_at, git_repo)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (id) DO UPDATE SET
            project_path = COALESCE(sessions.project_path, excluded.project_path),
+           git_repo     = COALESCE(sessions.git_repo, excluded.git_repo),
            git_branch   = COALESCE(excluded.git_branch, sessions.git_branch),
            title        = COALESCE(excluded.title, sessions.title),
            started_at   = min(COALESCE(sessions.started_at, excluded.started_at),
@@ -472,8 +486,50 @@ fn upsert_session(conn: &Connection, s: &Session) -> Result<(), Error> {
         s.ended_at,
         s.cost_usd,
         now_ms(),
+        s.git_repo,
     ])?;
     Ok(())
+}
+
+/// The `origin` repository of the git checkout containing `project`
+/// (`helmlock_core::git`), if any. Reads only `.git` and its config, and
+/// only for absolute paths; a missing or odd checkout gives `None`.
+fn git_repo_of(project: &std::path::Path) -> Option<String> {
+    const MAX_CONFIG: u64 = 256 * 1024;
+    if !project.is_absolute() {
+        return None;
+    }
+    let read = |p: &std::path::Path| -> Option<String> {
+        let f = std::fs::File::open(p).ok()?;
+        if f.metadata().ok()?.len() > MAX_CONFIG {
+            return None;
+        }
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::Read::take(f, MAX_CONFIG), &mut text).ok()?;
+        Some(text)
+    };
+    for dir in project.ancestors().take(64) {
+        let dot_git = dir.join(".git");
+        let Ok(meta) = std::fs::metadata(&dot_git) else {
+            continue;
+        };
+        // A worktree or submodule: `.git` is a file naming the git dir,
+        // whose `commondir` (if any) holds the shared config.
+        let git_dir = if meta.is_dir() {
+            dot_git
+        } else {
+            let text = read(&dot_git)?;
+            let target = text.trim().strip_prefix("gitdir:")?.trim();
+            let gd = dir.join(target);
+            match read(&gd.join("commondir")) {
+                Some(c) => gd.join(c.trim()),
+                None => gd,
+            }
+        };
+        let url = helmlock_core::git::origin_url(&read(&git_dir.join("config"))?)?;
+        return helmlock_core::git::normalize_remote(&url);
+    }
+    None
 }
 
 /// What [`insert_event`] did.
