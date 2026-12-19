@@ -39,6 +39,14 @@
   --risk-medium: oklch(0.76 0.16 75);
   --risk-low: oklch(0.65 0.12 235);
   --risk-info: oklch(0.6 0.03 270);
+
+  /*
+   * Risk text on its own 15% tint (badges). The risk colors are tuned for
+   * dots, borders and bars; as 11px text they miss WCAG AA, so badge text is
+   * the same color pulled toward the foreground (50% here, 70% kept in dark).
+   * Mixed in oklab so the hue holds. Derived, not new colors.
+   */
+  --risk-ink-keep: 50%;
 }
 
 .dark {
@@ -70,6 +78,8 @@
   --risk-medium: oklch(0.82 0.15 80);
   --risk-low: oklch(0.72 0.12 235);
   --risk-info: oklch(0.68 0.03 280);
+
+  --risk-ink-keep: 70%;
 }
 
 @theme inline {
@@ -114,6 +124,11 @@
   --color-risk-medium: var(--risk-medium);
   --color-risk-low: var(--risk-low);
   --color-risk-info: var(--risk-info);
+  --color-risk-critical-ink: color-mix(in oklab, var(--risk-critical) var(--risk-ink-keep), var(--foreground));
+  --color-risk-high-ink: color-mix(in oklab, var(--risk-high) var(--risk-ink-keep), var(--foreground));
+  --color-risk-medium-ink: color-mix(in oklab, var(--risk-medium) var(--risk-ink-keep), var(--foreground));
+  --color-risk-low-ink: color-mix(in oklab, var(--risk-low) var(--risk-ink-keep), var(--foreground));
+  --color-risk-info-ink: color-mix(in oklab, var(--risk-info) var(--risk-ink-keep), var(--foreground));
 }
 
 @layer base {

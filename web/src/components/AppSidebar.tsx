@@ -107,7 +107,7 @@ export function AppSidebar({
         {navGroups(team).map((g, i) => (
           <div key={g.title ?? i} className="space-y-1">
             {g.title ? (
-              <p className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground/80 uppercase max-lg:sr-only">
+              <p className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase max-lg:sr-only">
                 {g.title}
               </p>
             ) : null}

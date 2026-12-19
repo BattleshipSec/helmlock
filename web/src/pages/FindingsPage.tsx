@@ -160,7 +160,11 @@ export function FindingsPage({ simulate = true }: { simulate?: boolean } = {}) {
                 <Th>Finding</Th>
                 {showAgent ? <Th className="hidden w-32 md:table-cell">Agent</Th> : null}
                 <Th className="hidden lg:table-cell">Session</Th>
-                <SortTh dir={sort.by === "time" ? sort.dir : null} onSort={() => toggleSort("time")} className="w-36">
+                <SortTh
+                  dir={sort.by === "time" ? sort.dir : null}
+                  onSort={() => toggleSort("time")}
+                  className="hidden w-36 sm:table-cell"
+                >
                   Time
                 </SortTh>
               </tr>
@@ -350,6 +354,8 @@ function FindingRow({
             <span className="min-w-0">
               <span className="font-medium">{item.risk.title}</span>
               <span className="block truncate font-mono text-meta text-muted-foreground">{item.summary}</span>
+              {/* Phones: no Time column, so the time goes here. */}
+              <span className="block text-meta text-muted-foreground sm:hidden">{relativeTime(item.ts)}</span>
             </span>
           </button>
         </Td>
@@ -360,7 +366,7 @@ function FindingRow({
           <span className="block truncate">{item.session_title ?? "Untitled session"}</span>
           <span className="block truncate text-meta text-muted-foreground">{projectName(item.project_path)}</span>
         </Td>
-        <Td className="whitespace-nowrap text-muted-foreground tabular-nums">
+        <Td className="hidden whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
           <span title={formatDateTime(item.ts)}>{relativeTime(item.ts)}</span>
         </Td>
       </tr>

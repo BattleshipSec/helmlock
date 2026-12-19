@@ -5,6 +5,7 @@ import { ShieldCheck } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { Loading, QueryError } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { PageBody, PageHeader } from "@/components/ui/PageHeader";
 import { answerApproval, fetchApprovals, type ApprovalRequest, type ApprovalScope } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 
@@ -19,28 +20,28 @@ export function ApprovalsPage() {
   if (q.isError) return <QueryError error={q.error} what="Approvals" />;
   const { approvals, csrf } = q.data;
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
-      <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
-        <header>
-          <h1 className="text-xl font-semibold tracking-tight">Approvals</h1>
-          <p className="text-sm text-muted-foreground">
+    <PageBody>
+      <PageHeader
+        title="Approvals"
+        description={
+          <>
             An agent wants to do something a rule says to ask about. Read why, then decide. If the agent stopped
             waiting, approving still lets its retry of the same action through.
-          </p>
-        </header>
-        {approvals.length === 0 ? (
-          <EmptyState icon={<ShieldCheck />} title="Nothing waiting">
-            Requests appear here while `helmlock up` runs.
-          </EmptyState>
-        ) : (
-          <ul className="space-y-4">
-            {approvals.map((a) => (
-              <ApprovalCard key={a.id} a={a} csrf={csrf} />
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
+          </>
+        }
+      />
+      {approvals.length === 0 ? (
+        <EmptyState icon={<ShieldCheck />} title="Nothing waiting">
+          Requests appear here while <code className="font-mono">helmlock up</code> runs.
+        </EmptyState>
+      ) : (
+        <ul className="space-y-4">
+          {approvals.map((a) => (
+            <ApprovalCard key={a.id} a={a} csrf={csrf} />
+          ))}
+        </ul>
+      )}
+    </PageBody>
   );
 }
 

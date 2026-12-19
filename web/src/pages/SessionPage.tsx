@@ -45,7 +45,9 @@ function SessionHeader({ s }: { s: Session }) {
   const tokens = s.tokens.input + s.tokens.output + s.tokens.cache_read + s.tokens.cache_creation;
   return (
     <div className="border-b px-4 py-3">
-      <div className="flex items-center gap-3">
+      {/* Wraps on narrow screens: the export links drop to their own line
+          rather than squeezing the title to nothing. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Link
           to="/sessions"
           aria-label="Back to sessions"
@@ -53,7 +55,7 @@ function SessionHeader({ s }: { s: Session }) {
         >
           <ArrowLeft className="size-4" />
         </Link>
-        <h1 className="min-w-0 truncate text-base font-semibold tracking-tight">{s.title ?? "Untitled session"}</h1>
+        <h1 className="min-w-32 flex-1 truncate text-base font-semibold tracking-tight sm:flex-initial">{s.title ?? "Untitled session"}</h1>
         <RiskBadge severity={s.risk_max} />
         <ExportLinks id={s.id} />
       </div>

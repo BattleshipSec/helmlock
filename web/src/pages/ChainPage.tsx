@@ -12,9 +12,9 @@ import { cn } from "@/lib/utils";
 
 const RELATION: Record<ChainRelation, { label: string; tone: string }> = {
   prompt: { label: "Prompt", tone: "border-primary/40 bg-primary/10 text-primary" },
-  source: { label: "Source", tone: "border-risk-medium/40 bg-risk-medium/10 text-risk-medium" },
-  secret_source: { label: "Secret seen here", tone: "border-risk-critical/50 bg-risk-critical/10 text-risk-critical" },
-  injection: { label: "Possible injection", tone: "border-risk-high/50 bg-risk-high/10 text-risk-high" },
+  source: { label: "Source", tone: "border-risk-medium/40 bg-risk-medium/10 text-risk-medium-ink" },
+  secret_source: { label: "Secret seen here", tone: "border-risk-critical/50 bg-risk-critical/10 text-risk-critical-ink" },
+  injection: { label: "Possible injection", tone: "border-risk-high/50 bg-risk-high/10 text-risk-high-ink" },
   context: { label: "Input read", tone: "border-border bg-muted text-muted-foreground" },
   reasoning: { label: "Reasoning", tone: "border-border bg-secondary text-secondary-foreground" },
   parent: { label: "Call / launch", tone: "border-border bg-muted text-muted-foreground" },

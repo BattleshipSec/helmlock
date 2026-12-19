@@ -2,9 +2,13 @@
 // admins) the organization's access log. All text is rendered as text.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Laptop } from "lucide-react";
 
+import { EmptyState } from "@/components/EmptyState";
 import { Loading, QueryError } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { PageBody, PageHeader } from "@/components/ui/PageHeader";
+import { Table, Td, Th } from "@/components/ui/Table";
 import { fetchAccessLog, fetchDevices, revokeDevice } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 
@@ -14,33 +18,43 @@ export function DevicesPage() {
   if (q.isPending) return <Loading label="Loading your computers…" />;
   if (q.isError) return <QueryError error={q.error} what="your computers" />;
   return (
-    <div className="mx-auto w-full max-w-4xl overflow-auto p-6">
-      <h1 className="mb-1 text-lg font-semibold">Your computers</h1>
-      <p className="mb-4 text-sm text-muted-foreground">
-        Computers connected with <code className="font-mono">helmlock login</code>. Revoking one stops it from syncing
-        immediately.
-      </p>
+    <PageBody>
+      <PageHeader
+        title="Your computers"
+        description={
+          <>
+            Computers connected with <code className="font-mono">helmlock login</code>. Revoking one stops it from
+            syncing immediately.
+          </>
+        }
+      />
       {q.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No computers connected yet.</p>
+        <EmptyState icon={<Laptop />} title="No computers connected yet">
+          Run <code className="font-mono">helmlock login</code> on a computer to connect it.
+        </EmptyState>
       ) : (
-        <table className="w-full text-sm" aria-label="Connected computers">
-          <thead className="text-left text-muted-foreground">
+        <Table label="Connected computers">
+          <thead>
             <tr>
-              <th className="py-1">Name</th>
-              <th>Organization</th>
-              <th>Connected</th>
-              <th>Last sync</th>
-              <th />
+              <Th>Name</Th>
+              <Th>Organization</Th>
+              <Th>Connected</Th>
+              <Th>Last sync</Th>
+              <Th>
+                <span className="sr-only">Actions</span>
+              </Th>
             </tr>
           </thead>
           <tbody>
             {q.data.map((d) => (
-              <tr key={d.id} className="border-t">
-                <td className="py-2">{d.name}</td>
-                <td>{d.org_id}</td>
-                <td>{formatDateTime(d.created_at)}</td>
-                <td>{d.last_seen_at ? formatDateTime(d.last_seen_at) : "never"}</td>
-                <td className="text-right">
+              <tr key={d.id}>
+                <Td className="font-medium">{d.name}</Td>
+                <Td className="text-muted-foreground">{d.org_id}</Td>
+                <Td className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDateTime(d.created_at)}</Td>
+                <Td className="whitespace-nowrap text-muted-foreground tabular-nums">
+                  {d.last_seen_at ? formatDateTime(d.last_seen_at) : "never"}
+                </Td>
+                <Td className="py-2 text-right">
                   {d.revoked_at ? (
                     <span className="text-muted-foreground">revoked</span>
                   ) : (
@@ -54,13 +68,13 @@ export function DevicesPage() {
                       Revoke
                     </Button>
                   )}
-                </td>
+                </Td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
-    </div>
+    </PageBody>
   );
 }
 
@@ -69,32 +83,32 @@ export function AccessLogPage() {
   if (q.isPending) return <Loading label="Loading the access log…" />;
   if (q.isError) return <QueryError error={q.error} what="the access log" />;
   return (
-    // Focusable, so keyboard users can scroll it.
-    <div role="region" aria-label="Access log" tabIndex={0} className="mx-auto w-full max-w-5xl overflow-auto p-6">
-      <h1 className="mb-1 text-lg font-semibold">Access log</h1>
-      <p className="mb-4 text-sm text-muted-foreground">
-        Who viewed or exported what in this organization, newest first. Entries can&apos;t be edited or deleted.
-      </p>
-      <table className="w-full text-sm" aria-label="Access log">
-        <thead className="text-left text-muted-foreground">
+    // A focusable region, so keyboard users can scroll it.
+    <PageBody width="wide" region="Access log">
+      <PageHeader
+        title="Access log"
+        description="Who viewed or exported what in this organization, newest first. Entries can't be edited or deleted."
+      />
+      <Table label="Access log">
+        <thead>
           <tr>
-            <th className="py-1">When</th>
-            <th>User</th>
-            <th>Action</th>
-            <th>What</th>
+            <Th>When</Th>
+            <Th>User</Th>
+            <Th>Action</Th>
+            <Th>What</Th>
           </tr>
         </thead>
         <tbody>
           {q.data.map((e, i) => (
-            <tr key={`${e.ts}-${i}`} className="border-t">
-              <td className="py-1.5 whitespace-nowrap">{formatDateTime(e.ts)}</td>
-              <td className="font-mono text-xs">{e.user_id}</td>
-              <td>{e.action}</td>
-              <td className="font-mono text-xs break-all">{e.target}</td>
+            <tr key={`${e.ts}-${i}`}>
+              <Td className="py-2 text-muted-foreground tabular-nums sm:whitespace-nowrap">{formatDateTime(e.ts)}</Td>
+              <Td className="py-2 font-mono text-xs break-all">{e.user_id}</Td>
+              <Td className="py-2">{e.action}</Td>
+              <Td className="py-2 font-mono text-xs break-all">{e.target}</Td>
             </tr>
           ))}
         </tbody>
-      </table>
-    </div>
+      </Table>
+    </PageBody>
   );
 }
