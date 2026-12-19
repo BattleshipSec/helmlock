@@ -177,6 +177,9 @@ fn fetch_policy(agent: &ureq::Agent, saved: &Saved) -> anyhow::Result<Option<u64
     match status {
         200 => {}
         204 | 404 => return Ok(None),
+        401 => bail!(
+            "this computer's access was revoked; run `helmlock logout`, then `helmlock login`"
+        ),
         s => bail!("couldn't fetch the organization's policy (HTTP {s})"),
     }
     let now = crate::now_ms();
