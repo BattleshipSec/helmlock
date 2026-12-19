@@ -25,7 +25,8 @@
 </p>
 
 ```bash
-npx helmlock@latest demo
+npm install -g helmlock
+helmlock
 ```
 
 helmlock records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
@@ -49,7 +50,7 @@ helmlock records everything your coding agents do (prompts, tool calls, shell co
 ## Install
 
 ```bash
-npx helmlock@latest demo                                   # npm
+npm install -g helmlock                                   # npm
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.sh | sh   # macOS, Linux
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/BattleshipSec/helmlock/releases/latest/download/helmlock-installer.ps1 | iex"   # Windows
 ```
@@ -59,8 +60,8 @@ npm needs install scripts enabled (pnpm 10 users: use the shell installer). Dock
 ## Quick start
 
 ```bash
-helmlock demo    # synthetic sessions in a throwaway folder
 helmlock         # import your agents' sessions, open the UI, keep recording
+helmlock demo    # or try it first on synthetic sessions, without your data
 ```
 
 **Block risky actions in Claude Code:**
