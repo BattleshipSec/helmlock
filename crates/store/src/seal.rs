@@ -402,9 +402,11 @@ pub(crate) fn check(db: &dyn Db, seals: &Seals) -> Result<Checked, Error> {
                     return Ok(out);
                 }
                 Some((sealed, seq, _)) if *sealed != hash => {
-                    // An event deleted with its session takes its findings
-                    // with it; that's not tampering.
-                    let gone = kind == Kind::Findings
+                    // Nothing in a local store deletes events, so findings
+                    // that vanished with their event were deleted too (this
+                    // used to pass as "deleted with its session"; found by
+                    // the protect e2e tests).
+                    let event_gone = kind == Kind::Findings
                         && empty
                         && db
                             .query_one(
@@ -412,13 +414,15 @@ pub(crate) fn check(db: &dyn Db, seals: &Seals) -> Result<Checked, Error> {
                                 &[key.as_str().into()],
                             )?
                             .is_none();
-                    if !gone {
-                        out.problem = Some(problem(
-                            Some(*seq),
-                            if empty { "was deleted" } else { "was modified" },
-                        ));
-                        return Ok(out);
-                    }
+                    out.problem = Some(problem(
+                        Some(*seq),
+                        match (empty, event_gone) {
+                            (true, true) => "was deleted, with its event",
+                            (true, false) => "was deleted",
+                            _ => "was modified",
+                        },
+                    ));
+                    return Ok(out);
                 }
                 Some((_, _, backfill)) => {
                     if !empty {
