@@ -193,6 +193,8 @@ team_login() {
 # A synthetic Claude Code transcript for laptop LAPTOP: session SID in
 # project directory CWD, a first prompt PROMPT, then CALLS Bash tool calls
 # running COMMAND whose output is OUTPUT (both get " #<n>" appended).
+# COMMAND and OUTPUT may instead list one call each, separated by the
+# ASCII unit separator ($'\x1f'), in which case CALLS is ignored.
 # Usage: laptop_transcript LAPTOP SID CWD PROMPT COMMAND OUTPUT [CALLS]
 laptop_transcript() {
     local dir="$E2E_TMP/laptops/$1/home/.claude/projects/-e2e-$2"
@@ -212,8 +214,12 @@ def rec(kind, uuid, **kw):
     base.update(kw)
     print(json.dumps(base))
 rec("user", "u0", message={"role": "user", "content": prompt})
-for i in range(calls):
-    c, o, tu = f"{cmd} #{i}", f"{output} #{i}", f"tu-{sid}-{i}"
+if "\x1f" in cmd:
+    pairs = list(zip(cmd.split("\x1f"), output.split("\x1f")))
+else:
+    pairs = [(cmd, output)] * calls
+for i, (c, o) in enumerate(pairs):
+    c, o, tu = f"{c} #{i}", f"{o} #{i}", f"tu-{sid}-{i}"
     rec("assistant", f"a{i}", message={"id": f"msg-{sid}-{i}", "role": "assistant",
         "model": "claude-opus-4-1",
         "content": [{"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": c}}],
@@ -320,3 +326,53 @@ PY
         exit 2
     fi
 }
+
+# A loopback receiver for alerts and exports: team_receiver_start sets
+# RECV_URL. Every request is appended to $E2E_TMP/received.jsonl as
+# {path, headers, body}. /fail answers 500, /redirect answers 302 to
+# /redirected; anything else 200.
+team_receiver_start() {
+    local port
+    port="$(free_port)"
+    RECV_URL="http://127.0.0.1:$port"
+    : >"$E2E_TMP/received.jsonl"
+    python3 -I - "$port" "$E2E_TMP/received.jsonl" >"$E2E_TMP/receiver.out" 2>&1 <<'PY' &
+import http.server, json, sys, threading
+port, path = int(sys.argv[1]), sys.argv[2]
+lock = threading.Lock()
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n).decode("utf-8", "replace")
+        with lock, open(path, "a") as f:
+            f.write(json.dumps({"path": self.path, "body": body,
+                                "headers": {k.lower(): v for k, v in self.headers.items()}}) + "\n")
+        if self.path.startswith("/fail"):
+            self.send_response(500)
+        elif self.path.startswith("/redirect"):
+            self.send_response(302)
+            self.send_header("Location", "/redirected")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+    if ! wait_for "[[ \$(curl -s -o /dev/null -w '%{http_code}' '$RECV_URL/') != 000 ]]" 15; then
+        echo "e2e: the receiver didn't start: $(cat "$E2E_TMP/receiver.out")" >&2
+        exit 2
+    fi
+}
+
+# received PATH-PREFIX: the requests received there, as JSON lines.
+received() { jq -c --arg p "$1" 'select(.path | startswith($p))' "$E2E_TMP/received.jsonl"; }
