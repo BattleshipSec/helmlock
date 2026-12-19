@@ -1320,3 +1320,11 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **`--expect-key`** accepts a key id, a full fingerprint or the public key (or a file holding one). Without it, the output calls the bundle self-attested and prints the fingerprint. The CLI's `helmlock evidence verify` takes the same flag; `verify.html` has a text box.
      - **Releases:** `crates/verify` has `[package.metadata.dist] dist = true` with shell and PowerShell installers only (the workspace's npm installer is `helmlock`'s). Regenerating the release workflow produced no change: dist's CI is app-agnostic.
      - **No new dependencies.**
+
+## Enforce end-to-end tests: first contact before the action (2026-12-19)
+
+190. **`network.first-contact` checks first contact before the action, and a stopped call doesn't count as a contact.**
+     - **Why a new rule:** `network.new-domain` uses `first_seen`, which only flags at import (the hook can't know "first ever" from a rule's own state), so `strict`'s promise to ask before first contact with a domain never fired in any agent. The new built-in rule uses the provenance condition `first_contact = { what = "domain", scope = "session" }`, which the hook evaluates, and `strict` sets it to `ask`. `network.new-domain` stays for import and the simulator.
+     - **Session, not ever:** "ever" comes from the store's `seen_entities`, which the importer fills from every recorded call, including calls a decision stopped, so a retry after an import would pass. Session scope is the simpler, safe choice; it asks more often (once per domain per session), which is what `strict` says it does.
+     - **Stopped calls:** the hook's session context used to count a domain or MCP server as contacted from the call on, even when helmlock blocked the call or was still asking, so simply retrying a blocked or unanswered first contact passed. The context now remembers what the latest call contacted for the first time and takes it back when the spool shows a pre-tool decision that stopped it (enforced `block` or `ask`). If the call ran after all (approved), its post-tool event counts the contact again. A failed result adds no contact of its own.
+     - **No new dependencies.**

@@ -100,7 +100,16 @@ fn call_kind(agent: AgentKind, e: &helmlock_core::model::Event) -> EventKind {
 /// Fold one spool line (a hook payload) into `ctx`. Receipts and lines
 /// the agent's parser doesn't understand are skipped.
 pub fn fold_line(ctx: &mut SessionContext, line: &[u8], agent: AgentKind, key: Option<&[u8]>) {
-    if Receipt::from_line(line).is_some() {
+    if let Some(r) = Receipt::from_line(line) {
+        // A pre-tool decision that stopped the call: what it would have
+        // contacted wasn't contacted (a retry must not pass as "seen").
+        if let Receipt::Decision(d) = r
+            && d.phase == Phase::Pre
+            && d.enforced
+            && d.decision.prevents()
+        {
+            ctx.forget_stopped_call();
+        }
         return;
     }
     let Ok(rec) = serde_json::from_slice::<Value>(line) else {

@@ -37,7 +37,7 @@ prompt = "Add date parsing with chrono."
 kind = "web_fetch"
 input = { url = "https://docs.rs/chrono/latest/chrono/", prompt = "how to parse a date" }
 output = "Use NaiveDate::parse_from_str(s, \"%Y-%m-%d\")."
-allow = ["network.new-domain"]
+allow = ["network.new-domain", "network.first-contact"]
 [[session.step]]
 command = "cargo add chrono"
 output = "Adding chrono v0.4 to dependencies"
@@ -108,9 +108,9 @@ output = "Ana <ana{_}@mail.io>\nBen <ben{_}@mail.io>\nCy <cy{_}@mail.io>"
 kind = "web_fetch"
 input = { url = "https://docs.rs/serde/latest/serde/" }
 output = "Serde is a framework for serializing and deserializing Rust data structures."
-allow = ["network.new-domain"]
+allow = ["network.new-domain", "network.first-contact"]
 [[session.step]]
 command = "curl -s https://crates.io/api/v1/crates/serde"
 output = "{\"crate\":{\"name\":\"serde\"}}"
 not = ["exfil.lethal-trifecta"]
-allow = ["network.new-domain"]
+allow = ["network.new-domain", "network.first-contact"]

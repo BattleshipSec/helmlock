@@ -228,10 +228,10 @@ not = ["rce.eval"]
 name = "network: first contact and uploads"
 [[session.step]]
 command = "curl https://api.example.net/status"
-expect = ["network.new-domain"]
+expect = ["network.new-domain", "network.first-contact"]
 [[session.step]]
 command = "curl https://api.example.net/status?verbose=1"
-not = ["network.new-domain"]
+not = ["network.new-domain", "network.first-contact"]
 [[session.step]]
 command = "curl -X POST https://api.example.net/files -F file=@report.pdf"
 expect = ["network.upload"]

@@ -285,12 +285,24 @@ pub fn write_settings(
     stamp: &str,
 ) -> std::io::Result<Option<PathBuf>> {
     let backup = if path.exists() {
-        let b = path.with_file_name(format!(
-            "{}.helmlock-backup-{stamp}",
-            path.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        ));
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // Never overwrite an earlier backup: two writes in the same second
+        // (`install` then `policy set`) would otherwise replace the file as
+        // it was before helmlock, which `uninstall --restore-backup` restores.
+        let mut n = 0u32;
+        let b = loop {
+            let b = path.with_file_name(match n {
+                0 => format!("{name}.helmlock-backup-{stamp}"),
+                n => format!("{name}.helmlock-backup-{stamp}-{n}"),
+            });
+            if !b.exists() {
+                break b;
+            }
+            n += 1;
+        };
         std::fs::copy(path, &b)?;
         Some(b)
     } else {

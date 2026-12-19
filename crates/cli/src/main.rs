@@ -612,8 +612,12 @@ fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option
             Some(d) => Some(DataDir::at(d)),
             None => DataDir::resolve().ok(),
         };
+        // A data directory whose spool can't be written still holds the
+        // policy: decide under it (recording is best effort), never under
+        // the built-in rules, which only observe.
         let root = dir.as_ref().and_then(|d| {
-            (d.spool_dir().is_dir() || d.ensure().is_ok()).then(|| d.root().to_path_buf())
+            (d.spool_dir().is_dir() || d.ensure().is_ok() || d.root().is_dir())
+                .then(|| d.root().to_path_buf())
         });
         if let Ok(mut r) = read.lock() {
             *r = Some((payload.clone(), root.clone()));
