@@ -21,7 +21,13 @@ pub enum EvidenceCmd {
         output: Option<PathBuf>,
     },
     /// Check a bundle (the same check as `helmlock-verify`).
-    Verify { path: PathBuf },
+    Verify {
+        path: PathBuf,
+        /// Fail unless the bundle was signed by this key: its key id,
+        /// fingerprint or public key (hex), or a file holding one.
+        #[arg(long, value_name = "KEY")]
+        expect_key: Option<String>,
+    },
 }
 
 fn now_ms() -> i64 {
@@ -67,12 +73,18 @@ pub fn run(cmd: EvidenceCmd) -> anyhow::Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        EvidenceCmd::Verify { path } => {
+        EvidenceCmd::Verify { path, expect_key } => {
             let bundle: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
-            match helmlock_verify::verify(&bundle) {
+            let expect = match expect_key {
+                Some(k) if std::path::Path::new(&k).is_file() => {
+                    Some(std::fs::read_to_string(&k)?.trim().to_owned())
+                }
+                k => k,
+            };
+            match helmlock_verify::verify_expecting(&bundle, expect.as_deref()) {
                 Ok(r) => {
                     println!(
-                        "VERIFIED: ledger records {}..{} ({} records), {} checkpoints, {} receipts ({} signed), {} events. Device key {}.",
+                        "VERIFIED: ledger records {}..{} ({} records), {} checkpoints, {} receipts ({} signed), {} events, {} findings ({} matched to their seal). Device key {} (fingerprint {}).",
                         r.first_seq,
                         r.last_seq,
                         r.records,
@@ -80,8 +92,16 @@ pub fn run(cmd: EvidenceCmd) -> anyhow::Result<ExitCode> {
                         r.receipts,
                         r.signed_receipts,
                         r.events,
-                        r.key_id
+                        r.findings,
+                        r.findings_sealed,
+                        r.key_id,
+                        r.fingerprint
                     );
+                    if !r.key_pinned {
+                        println!(
+                            "Note: self-attested (checked against the key the bundle carries). Compare the key id with the one you expect, or pass --expect-key."
+                        );
+                    }
                     Ok(ExitCode::SUCCESS)
                 }
                 Err(e) => {

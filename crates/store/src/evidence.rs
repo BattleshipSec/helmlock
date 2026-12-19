@@ -8,17 +8,19 @@
 //! deletion, reordering, editing and truncation all show. Receipts are
 //! included as their raw spool lines: each must hash to a record in that
 //! run, and `ask`/`block`/approval receipts also carry their own signature.
+//! Format 2 adds findings, taken from each event's latest seal in the run
+//! (`crate::seal`), so a verifier can check them against the chain.
 
 use ed25519_dalek::{Signer, SigningKey};
 use helmlock_core::ids::sha256_hex;
 use helmlock_core::jcs;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::Error;
 
 pub const FORMAT: &str = "helmlock-evidence";
-pub const VERSION: u64 = 1;
+pub const VERSION: u64 = 2;
 
 /// What a bundle covers.
 #[derive(Debug, Clone)]
@@ -154,6 +156,7 @@ pub fn build(conn: &Connection, key: &SigningKey, scope: &Scope, now: i64) -> Re
             }
         }
     }
+    let findings = Value::Array(findings(conn, lo, end, &event_ids)?);
     let ledger = Value::Array(ledger);
     let checkpoints = Value::Array(checkpoints);
     let receipts = Value::Array(receipts);
@@ -177,6 +180,7 @@ pub fn build(conn: &Connection, key: &SigningKey, scope: &Scope, now: i64) -> Re
             "checkpoints": checkpoints.as_array().map_or(0, Vec::len),
             "receipts": receipts.as_array().map_or(0, Vec::len),
             "events": events.as_array().map_or(0, Vec::len),
+            "findings": findings.as_array().map_or(0, Vec::len),
         },
         "sections": {
             "ledger": section_hash(&ledger)?,
@@ -184,6 +188,7 @@ pub fn build(conn: &Connection, key: &SigningKey, scope: &Scope, now: i64) -> Re
             "receipts": section_hash(&receipts)?,
             "policies": section_hash(&policies)?,
             "events": section_hash(&events)?,
+            "findings": section_hash(&findings)?,
         },
     });
     let signed = jcs::canonicalize(&manifest).map_err(|e| Error::Ledger(e.to_string()))?;
@@ -199,6 +204,101 @@ pub fn build(conn: &Connection, key: &SigningKey, scope: &Scope, now: i64) -> Re
         "receipts": receipts,
         "policies": policies,
         "events": events,
+        "findings": findings,
         "public_keys": { "device": public },
     }))
+}
+
+/// Severity labels by rank (the `risk_tags.severity` column).
+const SEVERITIES: [&str; 6] = ["none", "info", "low", "medium", "high", "critical"];
+
+/// One finding as a bundle carries it. `seal` is the raw hash of the seal
+/// record in the run that the finding's event's rows came from (null for
+/// rows never sealed); `redacted` says redaction changed the title or
+/// explanation, so the seal can't be recomputed from the bundle.
+fn finding(event_id: &str, ts: Option<i64>, row: &Value, seal: Option<&str>) -> Value {
+    let text = |k: &str| row[k].as_str().unwrap_or_default().to_owned();
+    let (title, explanation) = (text("title"), text("explanation"));
+    let red_title = helmlock_core::preview::redact(&title).into_owned();
+    let red_expl = helmlock_core::preview::redact(&explanation).into_owned();
+    let redacted = red_title != title || red_expl != explanation;
+    let controls: Value = row["controls"]
+        .as_str()
+        .and_then(|c| serde_json::from_str(c).ok())
+        .unwrap_or_else(|| json!([]));
+    let severity = row["severity"]
+        .as_i64()
+        .and_then(|r| usize::try_from(r).ok())
+        .and_then(|r| SEVERITIES.get(r))
+        .copied()
+        .unwrap_or("none");
+    json!({
+        "event_id": event_id,
+        "ts": ts,
+        "rule_id": row["rule_id"],
+        "title": red_title,
+        "severity": severity,
+        "controls": controls,
+        "explanation": red_expl,
+        "owasp_id": row["owasp_id"],
+        "confidence": row["confidence"],
+        "heuristic": row["heuristic"].as_i64().unwrap_or(0) != 0,
+        "seal": seal,
+        "redacted": redacted,
+    })
+}
+
+/// The findings of the events in the run: for each event, the rows of its
+/// latest seal in the run (`crate::seal`), else (never sealed) its current
+/// rows.
+fn findings(
+    conn: &Connection,
+    lo: i64,
+    end: i64,
+    event_ids: &std::collections::BTreeSet<String>,
+) -> Result<Vec<Value>, Error> {
+    let mut latest: std::collections::BTreeMap<String, String> = Default::default();
+    {
+        let mut s = conn.prepare(
+            "SELECT record FROM ledger WHERE seq BETWEEN ?1 AND ?2 AND source LIKE 'seal%' ORDER BY seq",
+        )?;
+        let rows = s.query_map(params![lo, end], |r| r.get::<_, String>(0))?;
+        for record in rows {
+            let rec: Value = serde_json::from_str(&record?).unwrap_or_default();
+            if let (Some(key), Some(raw)) = (
+                rec["origin"]
+                    .as_str()
+                    .and_then(|o| o.strip_prefix("findings/")),
+                rec["raw"].as_str(),
+            ) {
+                latest.insert(key.to_owned(), raw.to_owned());
+            }
+        }
+    }
+    let ts_of = |id: &str| -> Result<Option<i64>, Error> {
+        Ok(conn
+            .prepare_cached("SELECT ts FROM events WHERE id = ?1")?
+            .query_row([id], |r| r.get(0))
+            .optional()?)
+    };
+    let mut out = Vec::new();
+    for id in event_ids {
+        let ts = ts_of(id)?;
+        if let Some(seal) = latest.get(id) {
+            let Some(bytes) = crate::ingest::read_blob(conn, seal)? else {
+                continue;
+            };
+            let doc: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            for row in doc["rows"].as_array().into_iter().flatten() {
+                out.push(finding(id, ts, row, Some(seal)));
+            }
+        } else {
+            let now = crate::seal::canonical(conn, crate::seal::Kind::Findings, id)?;
+            let doc: Value = serde_json::from_str(&now.text).unwrap_or_default();
+            for row in doc["rows"].as_array().into_iter().flatten() {
+                out.push(finding(id, ts, row, None));
+            }
+        }
+    }
+    Ok(out)
 }

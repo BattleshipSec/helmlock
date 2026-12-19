@@ -6,8 +6,8 @@
 //! function of an event plus a [`Seen`] oracle for "first time" rules, so
 //! stored events can be re-tagged whenever the rules change.
 //!
-//! OWASP Agentic Top 10 ids on the built-in rules are **not yet verified**
-//! against the official list.
+//! Control ids on the built-in rules (SOC 2, OWASP Agentic Top 10, MITRE
+//! ATLAS) are checked against `rules/controls.toml`.
 
 use std::collections::HashSet;
 

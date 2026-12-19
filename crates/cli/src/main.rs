@@ -754,6 +754,20 @@ fn verify_cmd() -> anyhow::Result<ExitCode> {
         "Checked {} ledger records and {} stored blobs, and {} signed checkpoints.",
         report.records, report.blobs_checked, report.checkpoints
     );
+    if report.problem.is_none() {
+        println!(
+            "{} sealed rows (findings per event, decisions, approvals, integrity events) match the ledger{}.",
+            report.rows_sealed,
+            if report.rows_backfilled > 0 {
+                format!(
+                    " ({} existed before sealing and are covered from the upgrade on)",
+                    report.rows_backfilled
+                )
+            } else {
+                String::new()
+            }
+        );
+    }
     if let Some(problem) = &report.problem {
         match problem.seq() {
             Some(seq) => println!("FAILED at record {seq}: {problem}."),

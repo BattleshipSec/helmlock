@@ -8,10 +8,14 @@
 //! - the ledger records form one unbroken chain (nothing edited, removed
 //!   or reordered), ending at a checkpoint signed by the same key;
 //! - every receipt is the raw bytes of a record in that chain, and every
-//!   signed receipt's signature is valid.
+//!   signed receipt's signature is valid;
+//! - (format 2) every finding is about an event in the chain, and the
+//!   findings of each event match the seal the ledger chained for them
+//!   (unless redaction changed their text).
 //!
 //! What it can't show: that the device key belongs to who you think it does
-//! (compare its id out of band, or use the team server's anchored key), or
+//! (unless the caller passes the key it expects, see [`verify_expecting`];
+//! else compare its id out of band, or use the team server's anchored key), or
 //! that a machine's owner didn't rewrite and re-sign everything before
 //! exporting (see the threat model).
 
@@ -29,10 +33,23 @@ pub const FORMAT: &str = "helmlock-evidence";
 /// before the rename keep verifying (docs/RENAMING.md).
 pub const LEGACY_FORMATS: &[&str] = &["glassbox-evidence"];
 
+/// Bundle format versions this verifier understands. Version 1 has no
+/// `findings` section.
+pub const VERSIONS: &[u64] = &[1, 2];
+
 /// What a valid bundle contains.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
+    pub version: u64,
     pub key_id: String,
+    /// The signing key's full fingerprint: SHA-256 of the 32-byte public
+    /// key (hex). `key_id` is its first 16 digits.
+    pub fingerprint: String,
+    /// The signing key (hex).
+    pub public_key: String,
+    /// Whether the key was checked against one given by the caller
+    /// (`--expect-key`). `false`: the bundle is self-attested.
+    pub key_pinned: bool,
     pub first_seq: u64,
     pub last_seq: u64,
     pub records: usize,
@@ -40,7 +57,49 @@ pub struct Report {
     pub receipts: usize,
     pub signed_receipts: usize,
     pub events: usize,
+    pub findings: usize,
+    /// Findings whose rows were recomputed and matched their seal record
+    /// in the chain (the rest weren't sealed, or redaction changed their
+    /// text; those are only shown to belong to an event in the chain).
+    pub findings_sealed: usize,
     pub sessions: Vec<String>,
+}
+
+/// Does `expected` name `key`? It may be the key id (16 hex digits), the
+/// full fingerprint (SHA-256 of the key, 64 hex digits) or the public key
+/// itself (64 hex digits). Case and surrounding whitespace don't matter.
+pub fn key_matches(key_hex: &str, expected: &str) -> bool {
+    let e = expected.trim().to_ascii_lowercase();
+    let Some(bytes) = unhex(key_hex) else {
+        return false;
+    };
+    let fp = sha256(&bytes);
+    !e.is_empty() && (e == key_hex.to_ascii_lowercase() || e == fp || e == fp[..16])
+}
+
+/// Rebuild the canonical JSON of a findings seal (`docs/evidence-format.md`)
+/// from a bundle's findings of one event.
+fn findings_seal(event_id: &str, group: &[&Value]) -> Result<String, String> {
+    const SEVERITIES: [&str; 6] = ["none", "info", "low", "medium", "high", "critical"];
+    let mut rows = Vec::new();
+    for f in group {
+        let severity = SEVERITIES
+            .iter()
+            .position(|s| f["severity"].as_str() == Some(s))
+            .ok_or("a finding has an unknown severity")?;
+        let controls = serde_json::to_string(&f["controls"]).map_err(|e| e.to_string())?;
+        rows.push(serde_json::json!({
+            "rule_id": f["rule_id"],
+            "severity": severity,
+            "title": f["title"],
+            "explanation": f["explanation"],
+            "owasp_id": f["owasp_id"],
+            "heuristic": i64::from(f["heuristic"].as_bool().unwrap_or(false)),
+            "controls": controls,
+            "confidence": f["confidence"],
+        }));
+    }
+    canon(&serde_json::json!({ "table": "findings", "key": event_id, "rows": rows }))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -86,16 +145,26 @@ fn s<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing `{k}`"))
 }
 
-/// Verify a parsed bundle.
+/// Verify a parsed bundle against the key it carries (self-attested: see
+/// [`verify_expecting`]).
 pub fn verify(bundle: &Value) -> Result<Report, String> {
+    verify_expecting(bundle, None)
+}
+
+/// Verify a parsed bundle. With `expected` (a key id, fingerprint or public
+/// key, see [`key_matches`]), it fails unless the bundle was signed by that
+/// key.
+pub fn verify_expecting(bundle: &Value, expected_key: Option<&str>) -> Result<Report, String> {
     let manifest = bundle.get("manifest").ok_or("no manifest")?;
     let format = manifest.get("format").and_then(Value::as_str);
     if !format.is_some_and(|f| f == FORMAT || LEGACY_FORMATS.contains(&f)) {
         return Err("not a helmlock evidence bundle".into());
     }
-    if manifest.get("version").and_then(Value::as_u64) != Some(1) {
-        return Err("unsupported bundle version".into());
-    }
+    let version = manifest
+        .get("version")
+        .and_then(Value::as_u64)
+        .filter(|v| VERSIONS.contains(v))
+        .ok_or("unsupported bundle version")?;
     // 1. The manifest's signature, by the device key it names.
     let key_hex = s(manifest, "device_key")?;
     let key_bytes = unhex(key_hex).ok_or("bad device key")?;
@@ -103,6 +172,14 @@ pub fn verify(bundle: &Value) -> Result<Report, String> {
         .ok()
         .and_then(|b| VerifyingKey::from_bytes(&b).ok())
         .ok_or("bad device key")?;
+    if let Some(e) = expected_key
+        && !key_matches(key_hex, e)
+    {
+        return Err(format!(
+            "the bundle was signed by key {}, not the expected key",
+            key_id(&key)
+        ));
+    }
     let sig = bundle.get("signature").ok_or("no signature")?;
     if s(sig, "key_id")? != key_id(&key) {
         return Err("the signature names a different key".into());
@@ -111,7 +188,19 @@ pub fn verify(bundle: &Value) -> Result<Report, String> {
         return Err("the manifest's signature is invalid".into());
     }
     // 2. Every section is what the manifest committed to.
-    for name in ["ledger", "checkpoints", "receipts", "policies", "events"] {
+    let sections: &[&str] = if version >= 2 {
+        &[
+            "ledger",
+            "checkpoints",
+            "receipts",
+            "policies",
+            "events",
+            "findings",
+        ]
+    } else {
+        &["ledger", "checkpoints", "receipts", "policies", "events"]
+    };
+    for &name in sections {
         let section = bundle
             .get(name)
             .ok_or_else(|| format!("no `{name}` section"))?;
@@ -135,6 +224,7 @@ pub fn verify(bundle: &Value) -> Result<Report, String> {
     let mut raws = BTreeSet::new();
     let mut events_in_chain = BTreeSet::new();
     let mut hash_at = std::collections::BTreeMap::new();
+    let mut seals = std::collections::BTreeMap::new();
     let ledger = bundle["ledger"].as_array().ok_or("`ledger` isn't a list")?;
     for row in ledger {
         let seq = row["seq"].as_u64().ok_or("a record has no seq")?;
@@ -164,6 +254,15 @@ pub fn verify(bundle: &Value) -> Result<Report, String> {
             if let Some(e) = e.as_str() {
                 events_in_chain.insert(e.to_owned());
             }
+        }
+        if parsed["source"]
+            .as_str()
+            .is_some_and(|s| s == "seal" || s == "seal.backfill")
+            && let (Some(origin), Some(raw)) = (parsed["origin"].as_str(), parsed["raw"].as_str())
+            && let Some(event) = origin.strip_prefix("findings/")
+        {
+            // The latest seal of each event's findings in the run.
+            seals.insert(event.to_owned(), raw.to_owned());
         }
         hash_at.insert(seq, hash.clone());
         prev = hash;
@@ -232,7 +331,62 @@ pub fn verify(bundle: &Value) -> Result<Report, String> {
             return Err("an event isn't from a record in the chain".into());
         }
     }
+    // 7. Findings (version 2): each is about an event in the chain; a
+    //    finding naming a seal comes from that event's latest seal in the
+    //    run, and unless redaction changed its text, the event's findings
+    //    hash to exactly that seal.
+    let empty = Vec::new();
+    let findings = if version >= 2 {
+        bundle["findings"]
+            .as_array()
+            .ok_or("`findings` isn't a list")?
+    } else {
+        &empty
+    };
+    let mut groups: std::collections::BTreeMap<(&str, &str), Vec<&Value>> = Default::default();
+    for f in findings {
+        let event = s(f, "event_id")?;
+        if !events_in_chain.contains(event) {
+            return Err("a finding isn't about an event in the chain".into());
+        }
+        if let Some(seal) = f["seal"].as_str() {
+            if seals.get(event).map(String::as_str) != Some(seal) {
+                return Err(format!(
+                    "a finding of event {event} doesn't come from its seal in the chain"
+                ));
+            }
+            groups.entry((event, seal)).or_default().push(f);
+        }
+    }
+    let mut findings_sealed = 0;
+    for ((event, seal), group) in &groups {
+        if group.iter().any(|f| f["redacted"].as_bool() != Some(false)) {
+            continue;
+        }
+        if sha256(findings_seal(event, group)?.as_bytes()) != *seal {
+            return Err(format!(
+                "the findings of event {event} don't match their seal (changed after sealing)"
+            ));
+        }
+        findings_sealed += group.len();
+    }
+    // …and no sealed findings were left out.
+    if version >= 2 {
+        for (event, seal) in &seals {
+            if !groups.contains_key(&(event.as_str(), seal.as_str()))
+                && sha256(findings_seal(event, &[])?.as_bytes()) != *seal
+            {
+                return Err(format!("the findings of event {event} were left out"));
+            }
+        }
+    }
     Ok(Report {
+        version,
+        fingerprint: sha256(key.as_bytes()),
+        public_key: key_hex.to_ascii_lowercase(),
+        key_pinned: expected_key.is_some(),
+        findings: findings.len(),
+        findings_sealed,
         key_id: key_id(&key),
         first_seq,
         last_seq,

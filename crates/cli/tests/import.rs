@@ -94,9 +94,11 @@ fn verify_passes_then_reports_tampering_at_the_record() -> R {
     let ok = helmlock(&data).arg("verify").output()?;
     let out = String::from_utf8(ok.stdout)?;
     assert!(ok.status.success(), "{out}");
-    assert!(out.contains("Checked 38 ledger records"), "{out}");
+    // 38 observations plus 2 seals (the fixtures' findings).
+    assert!(out.contains("Checked 40 ledger records"), "{out}");
+    assert!(out.contains("2 sealed rows"), "{out}");
     assert!(
-        out.contains("The latest checkpoint covers records 1–38"),
+        out.contains("The latest checkpoint covers records 1–40"),
         "{out}"
     );
     assert!(out.contains("OK: the ledger is intact."), "{out}");
