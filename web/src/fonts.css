@@ -1,0 +1,13 @@
+/*
+ * The site's display face, for titles, the wordmark and big numbers (SIL OFL
+ * 1.1; licence in public/fonts). Imported by the app only: the HTML export
+ * is a single offline file whose CSP allows no font loads, so it uses the
+ * system fallback in --font-display.
+ */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/space-grotesk-latin-600-normal.woff2) format("woff2");
+}

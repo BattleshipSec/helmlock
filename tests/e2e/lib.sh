@@ -44,6 +44,8 @@ e2e_setup() {
     export HELMLOCK_DATA_DIR="$E2E_TMP/data"
     export HELMLOCK_LOG=error
     export HELMLOCK_CLAUDE_DIR="$HOME/.claude"
+    # Claude Code honors this over HOME; never the machine's own.
+    export CLAUDE_CONFIG_DIR="$HOME/.claude"
     export CODEX_HOME="$HOME/.codex"
     export GEMINI_CLI_HOME="$HOME"
     export CURSOR_CONFIG_DIR="$HOME/.cursor"

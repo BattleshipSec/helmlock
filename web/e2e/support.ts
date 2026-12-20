@@ -32,6 +32,8 @@ export function isolatedEnv(root: string): NodeJS.ProcessEnv {
     TMPDIR: join(root, "tmp"),
     HELMLOCK_DATA_DIR: join(root, "data"),
     HELMLOCK_CLAUDE_DIR: join(home, ".claude"),
+    // Claude Code honors this over HOME; never the machine's own.
+    CLAUDE_CONFIG_DIR: join(home, ".claude"),
     CODEX_HOME: join(home, ".codex"),
     GEMINI_CLI_HOME: home,
     CURSOR_CONFIG_DIR: join(home, ".cursor"),
