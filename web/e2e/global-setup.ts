@@ -91,6 +91,26 @@ async function startTeam(bin: string, work: string, pg: string, children: ChildP
   throw new Error(`the team server didn't start:\n${out}`);
 }
 
+/**
+ * `helmlock demo` plays its "Add Stripe checkout" session live after it
+ * starts; wait until its last message is in, so specs see the whole demo.
+ */
+async function demoLiveSessionDone(login: string) {
+  const origin = new URL(login).origin;
+  const auth = await fetch(login, { redirect: "manual" });
+  const cookie = (auth.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  for (let i = 0; i < 120; i++) {
+    const res = await fetch(`${origin}/api/v1/search?q=${encodeURIComponent('"merchant account is verified"')}`, { headers: { cookie } });
+    if (res.ok && ((await res.json()) as { hits: unknown[] }).hits.length > 0) {
+      // The last line (session cost) follows the message.
+      await new Promise((r) => setTimeout(r, 3000));
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error("the demo's live session never finished arriving");
+}
+
 export default async function globalSetup() {
   const repo = fileURLToPath(new URL("../..", import.meta.url));
   const bin =
@@ -137,6 +157,7 @@ export default async function globalSetup() {
     children,
   );
   process.env.HELMLOCK_E2E_DEMO_LOGIN = await startApp(bin, ["demo", "--port", "0", "--no-open"], isolated("demo"), children);
+  await demoLiveSessionDone(process.env.HELMLOCK_E2E_DEMO_LOGIN);
 
   const pg = process.env.HELMLOCK_E2E_PG_URL;
   if (pg) process.env.HELMLOCK_E2E_TEAM_BASE = await startTeam(bin, work, pg, children);
